@@ -9,6 +9,8 @@ import { toOrdinal } from "@/shared/utils";
 import MobileMatchTable from "@/features/match/ui/MobileMatchTable";
 import OverflowMarquee from "@/shared/components/ui/OverflowMarquee";
 import { displaySongTitle } from "@/features/song/model/songTitle";
+import { tiebreakLabel } from "@/features/match/model/tiebreaks";
+import RoundCountedToggle from "@/features/match/ui/RoundCountedToggle";
 
 type ScoreEntry = { scoreId: number; score: number; percentage: number; isFailed: boolean };
 
@@ -22,6 +24,7 @@ type MatchTableProps = {
   enablePathRowHighlight?: boolean;
   allowMobileTableScroll?: boolean;
   onDeleteRound: (roundId: number) => void;
+  onSetRoundCounted?: (roundId: number, counted: boolean) => Promise<void>;
   onDeletePlayer: (entrantId: number) => void;
   onOpenAddStanding: (playerId: number, roundId: number, playerName: string, songTitle: string) => void;
   onOpenEditStanding: (
@@ -52,6 +55,7 @@ export default function MatchTable({
   enablePathRowHighlight = false,
   allowMobileTableScroll = true,
   onDeleteRound,
+  onSetRoundCounted,
   onDeletePlayer,
   onOpenAddStanding,
   onOpenEditStanding,
@@ -147,10 +151,22 @@ export default function MatchTable({
                     ? (round.standings ?? []).length > 0
                     : (round.standings ?? []).some((standing) => standing.points > 0);
                   const title = song ? displaySongTitle(song.title) : "By hand";
+                  const warmUp = round.counted === false;
                   return (
-                    <th key={round.id} className={`px-1 sm:px-3 py-2.5 text-center font-semibold ${song ? "min-w-[70px]" : "min-w-[92px]"} sm:min-w-[130px]`}>
+                    <th
+                      key={round.id}
+                      className={`px-1 sm:px-3 py-2.5 text-center font-semibold ${song ? "min-w-[70px]" : "min-w-[92px]"} sm:min-w-[130px]${warmUp ? " border-x border-dashed border-ui-border-strong" : ""}`}
+                    >
+                      {warmUp && (
+                        <span className="mb-1 inline-block rounded border border-dashed border-ui-text-mute px-1.5 text-[9px] font-bold tracking-wider text-ui-text-soft">
+                          Warm-up
+                        </span>
+                      )}
                       <div className="flex items-center justify-center gap-1.5">
                         <OverflowMarquee text={title} className="max-w-[110px]" />
+                        {canEditMatchContent && song && onSetRoundCounted && (
+                          <RoundCountedToggle counted={!warmUp} songTitle={title} onConfirm={(counted) => onSetRoundCounted(round.id, counted)} />
+                        )}
                         {canEditMatchContent && !roundHasStandings && (
                           <DeleteConfirmButton
                             onConfirm={() => onDeleteRound(round.id)}
@@ -174,7 +190,7 @@ export default function MatchTable({
                   <th key={tiebreak.id} className="min-w-[130px] border-l border-ui-border bg-ui-selected/40 px-3 py-2.5 text-center font-semibold">
                     <div className="flex items-center justify-center gap-1.5">
                       <OverflowMarquee
-                        text={`TB ${tiebreak.sequence} · ${tiebreak.song ? displaySongTitle(tiebreak.song.title) : "By hand"}`}
+                        text={tiebreakLabel(tiebreak, displaySongTitle)}
                         className="max-w-[180px]"
                       />
                       {tiebreak.invalidated && <span className="text-state-failed">Invalid</span>}

@@ -36,6 +36,7 @@ type MatchCardProps = {
   onAddRounds: (sources: RoundSourceRequest[]) => Promise<void>;
   onReplaceRoundSong: (roundId: number, source: RoundSourceRequest) => Promise<void>;
   onDeleteRound: (roundId: number) => Promise<void>;
+  onSetRoundCounted?: (roundId: number, counted: boolean) => Promise<void>;
   onAddHandScoredRound: () => Promise<void> | void;
   onChangePoints: (playerId: number, roundId: number, points: number) => void;
   onAddStandingToMatch: (
@@ -119,6 +120,7 @@ export default function MatchCard({
   onAddRounds,
   onReplaceRoundSong,
   onDeleteRound,
+  onSetRoundCounted,
   onAddHandScoredRound,
   onChangePoints,
   onAddStandingToMatch,
@@ -397,6 +399,7 @@ export default function MatchCard({
           enablePathRowHighlight={enablePathRowHighlight}
           allowMobileTableScroll={allowMobileTableScroll}
           onDeleteRound={onDeleteRound}
+          onSetRoundCounted={onSetRoundCounted}
           onDeletePlayer={(entrantId) =>
             onAddPlayersToMatch(
               (match.entrants ?? [])

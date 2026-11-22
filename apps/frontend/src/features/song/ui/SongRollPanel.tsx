@@ -11,9 +11,11 @@ import { btnPrimary, focusRing } from '@/styles/buttonStyles';
 type SongRollPanelProps = {
     roll: SongRollState;
     songGroups: string[];
+    // A tiebreak song is never a round, so its draw has no warm-ups.
+    allowWarmUps?: boolean;
 };
 
-export default function SongRollPanel({ roll, songGroups }: SongRollPanelProps) {
+export default function SongRollPanel({ roll, songGroups, allowWarmUps = true }: SongRollPanelProps) {
     const rollOnEnter = (event: ReactKeyboardEvent<HTMLInputElement>) => {
         if (event.key !== 'Enter' || !roll.canRoll) {
             return;
@@ -87,6 +89,7 @@ export default function SongRollPanel({ roll, songGroups }: SongRollPanelProps) 
                             busy={roll.rolling}
                             onReroll={() => void roll.rerollSlot(slot.key)}
                             onToggleLock={() => roll.toggleLock(slot.key)}
+                            onToggleWarmUp={allowWarmUps ? () => roll.toggleWarmUp(slot.key) : undefined}
                             onRemove={() => roll.removeSlot(slot.key)}
                         />
                     ))}
@@ -103,10 +106,11 @@ type SongRollCardProps = {
     busy: boolean;
     onReroll: () => void;
     onToggleLock: () => void;
+    onToggleWarmUp?: () => void;
     onRemove: () => void;
 };
 
-function SongRollCard({ slot, busy, onReroll, onToggleLock, onRemove }: SongRollCardProps) {
+function SongRollCard({ slot, busy, onReroll, onToggleLock, onToggleWarmUp, onRemove }: SongRollCardProps) {
     const song = slot.song;
     const chart = song?.chartDifficulty ? chartDifficultyPresentation[song.chartDifficulty] : null;
 
@@ -140,6 +144,20 @@ function SongRollCard({ slot, busy, onReroll, onToggleLock, onRemove }: SongRoll
                 <span className="flex-1 text-sm text-ui-text-mute">Nothing of level {slot.level} left to draw.</span>
             )}
 
+            {onToggleWarmUp && (
+                <button
+                    type="button"
+                    onClick={onToggleWarmUp}
+                    disabled={!song}
+                    aria-pressed={slot.warmUp}
+                    title={slot.warmUp ? 'Warm-up: played and recorded, but not counted. Click to count it.' : 'Make this song a warm-up, which does not count for points'}
+                    className={`inline-flex h-7 shrink-0 items-center justify-center rounded border px-2 text-[11px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 ${focusRing} ${
+                        slot.warmUp ? 'border-dashed border-ui-text-soft text-ui-text' : 'border-ui-border text-ui-text-mute hover:bg-ui-raised hover:text-ui-text'
+                    }`}
+                >
+                    Warm-up
+                </button>
+            )}
             <button
                 type="button"
                 onClick={onToggleLock}

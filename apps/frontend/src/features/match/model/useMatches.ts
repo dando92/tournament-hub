@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as MatchesApi from "@/features/match/api/match.api";
 import { matchKeys } from "@/features/match/api/match.keys";
 import { updateAdvancementRulesForSource } from "@/features/match/api/advancement-rule.api";
-import { CreateMatchRequest, MatchAdvancementRuleInput, RoundSourceRequest } from "@/features/match/model/types";
+import { CreateMatchRequest, MatchAdvancementRuleInput, RoundSourceRequest, TiebreakAlgorithm } from "@/features/match/model/types";
 import { usePageNotices } from "@/shared/context/PageNoticeContext";
 
 export function useMatches(divisionId: number, phaseGroupId?: number) {
@@ -78,8 +78,11 @@ export function useMatches(divisionId: number, phaseGroupId?: number) {
       deleteStanding: (playerId: number, roundId: number) =>
         run(() => MatchesApi.deleteStanding(roundId, playerId), "Error deleting the standing."),
 
-      createTiebreak: (matchId: number, playerIds: number[], songId?: number) =>
-        run(() => MatchesApi.createTiebreak(matchId, playerIds, songId).then(() => undefined), "Error creating the tiebreak."),
+      createTiebreak: (matchId: number, playerIds: number[], songId?: number, algorithm?: TiebreakAlgorithm) =>
+        run(() => MatchesApi.createTiebreak(matchId, playerIds, songId, algorithm).then(() => undefined), "Error creating the tiebreak."),
+
+      setRoundCounted: (roundId: number, counted: boolean) =>
+        run(() => MatchesApi.setRoundCounted(roundId, counted), "Error changing whether the round counts."),
 
       deleteTiebreak: (matchId: number, tiebreakId: number) =>
         run(() => MatchesApi.deleteTiebreak(matchId, tiebreakId), "Error deleting the tiebreak."),

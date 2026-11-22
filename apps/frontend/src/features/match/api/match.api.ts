@@ -1,5 +1,6 @@
 import axios from "axios";
-import { Match, Score, CommitMatchResultResponse, CreateMatchRequest, RoundSourceRequest } from "@/features/match/model/types";
+import type { TiebreakAlgorithm } from "@tournament-hub/contracts";
+import { Match, PoolStandings, Score, CommitMatchResultResponse, CreateMatchRequest, RoundSourceRequest } from "@/features/match/model/types";
 
 const confirmationHeaders = { "x-confirm-schedule-stop": "true" };
 
@@ -243,12 +244,26 @@ export async function reopenMatchResult(matchId: number): Promise<boolean> {
   }
 }
 
-export async function createTiebreak(matchId: number, playerIds: number[], songId?: number): Promise<number> {
+export async function createTiebreak(matchId: number, playerIds: number[], songId?: number, algorithm?: TiebreakAlgorithm): Promise<number> {
   const response = await axios.post<{ id: number }>(`matches/${matchId}/tiebreaks`, {
     playerIds,
     ...(songId ? { songId } : {}),
+    ...(algorithm ? { algorithm } : {}),
   });
   return response.data.id;
+}
+
+export async function setRoundCounted(roundId: number, counted: boolean): Promise<void> {
+  try {
+    await withControlRoomStopConfirmation((confirmed) => axios.put(
+      `rounds/${roundId}`,
+      { counted },
+      confirmed ? { headers: confirmationHeaders } : undefined,
+    ).then(() => undefined));
+  } catch (error) {
+    console.error("Error changing whether a round counts:", error);
+    throw new Error("Unable to change whether the round counts.");
+  }
 }
 
 export async function deleteTiebreak(matchId: number, tiebreakId: number): Promise<void> {
@@ -275,4 +290,25 @@ export async function clearTiebreakStanding(matchId: number, tiebreakId: number,
 export async function listScoringSystems(): Promise<string[]> {
   const response = await axios.get<string[]>("matches/scoring-systems");
   return response.data;
+}
+
+export async function getPoolStandings(phaseGroupId: number): Promise<PoolStandings> {
+  const response = await axios.get<PoolStandings>(`phase-groups/${phaseGroupId}/standings`);
+  return response.data;
+}
+
+export async function createPoolTiebreak(phaseGroupId: number, playerIds: number[], algorithm?: TiebreakAlgorithm): Promise<number> {
+  const response = await axios.post<{ id: number }>(`phase-groups/${phaseGroupId}/tiebreaks`, {
+    playerIds,
+    ...(algorithm ? { algorithm } : {}),
+  });
+  return response.data.id;
+}
+
+export async function deletePoolTiebreak(phaseGroupId: number, tiebreakId: number): Promise<void> {
+  await axios.delete(`phase-groups/${phaseGroupId}/tiebreaks/${tiebreakId}`);
+}
+
+export async function upsertPoolTiebreakPoints(phaseGroupId: number, tiebreakId: number, playerId: number, points: number): Promise<void> {
+  await axios.put(`phase-groups/${phaseGroupId}/tiebreaks/${tiebreakId}/points/${playerId}`, { points });
 }

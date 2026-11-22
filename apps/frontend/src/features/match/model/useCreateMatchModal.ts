@@ -153,7 +153,8 @@ export function useCreateMatchModal({
     };
 
     const songIds = songAddType === "title" ? selectedSongs.map((song) => song.id) : roll.drawnSongIds;
-    const request = { ...baseRequest, songIds } as CreateMatchRequest;
+    const warmUpSongIds = songAddType === "roll" ? roll.warmUpSongIds : [];
+    const request = { ...baseRequest, songIds, warmUpSongIds } as CreateMatchRequest;
 
     await onCreate(request);
   };

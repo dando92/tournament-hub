@@ -14,7 +14,7 @@ import { displaySongTitle } from "@/features/song/model/songTitle";
 import { btnDanger, btnPrimary, btnSecondary, focusRing } from "@/styles/buttonStyles";
 import { ordinal, type CanvasCard, type CanvasSelection } from "@/features/structure/model/structureCanvas";
 import { collectRoutes, routesOf } from "@/features/structure/model/structureRoutes";
-import { seatingOf, songsOf, type StructureDraft } from "@/features/structure/model/structureDraft";
+import { seatingOf, songsOf, warmUpsOf, type StructureDraft } from "@/features/structure/model/structureDraft";
 import type { AdvancementRuleDto } from "@tournament-hub/contracts";
 import type { Entrant } from "@/features/participant/model/types";
 import type { Match } from "@/features/match/model/types";
@@ -32,7 +32,7 @@ type Props = {
     onDelete: () => void;
     onDeleteRoute: (targetKind: "pool" | "match", targetId: number, slot: number) => void;
     onSeat: (matchId: number, entrantIds: number[]) => void;
-    onSetSongs: (matchId: number, songIds: number[]) => void;
+    onSetSongs: (matchId: number, songIds: number[], warmUpSongIds?: number[]) => void;
     onClearSelection: () => void;
 };
 
@@ -183,7 +183,7 @@ function MatchContents({
     roster: Entrant[];
     draft: StructureDraft;
     onSeat: (matchId: number, entrantIds: number[]) => void;
-    onSetSongs: (matchId: number, songIds: number[]) => void;
+    onSetSongs: (matchId: number, songIds: number[], warmUpSongIds?: number[]) => void;
 }) {
     const [tab, setTab] = useState<"players" | "songs">("players");
     const [rolling, setRolling] = useState(false);
@@ -211,6 +211,7 @@ function MatchContents({
         .map((entrant) => ({ value: entrant.id, label: entrant.name }));
 
     const drafted = songsOf(draft, match.id);
+    const warmUps = warmUpsOf(draft, match.id);
     const played = (match.rounds ?? []).filter((round) => round.song && !drafted.includes(round.song.id));
     const titleOf = (songId: number) => {
         const song = catalogue.find((candidate) => candidate.id === songId);
@@ -258,9 +259,10 @@ function MatchContents({
                     <MultiSelect
                         options={catalogue.map((song) => ({ value: song.id, label: displaySongTitle(song.title) }))}
                         value={drafted.map((id) => ({ value: id, label: titleOf(id) }))}
-                        onChange={(chosen) => onSetSongs(match.id, chosen.map((option) => option.value))}
+                        onChange={(chosen) => onSetSongs(match.id, chosen.map((option) => option.value), warmUps)}
                         placeholder="Add songs by title…"
                     />
+                    {warmUps.length > 0 && <p className="text-[11px] text-ui-text-mute">Warm-ups: {warmUps.map(titleOf).join(", ")}</p>}
                     {played.length > 0 && (
                         <p className="text-[11px] text-ui-text-mute">Already on: {played.map((round) => titleOf(round.song!.id)).join(", ")}</p>
                     )}
@@ -285,7 +287,7 @@ function MatchContents({
                             type="button"
                             disabled={roll.drawnSongIds.length === 0}
                             onClick={() => {
-                                onSetSongs(match.id, [...new Set([...drafted, ...roll.drawnSongIds])]);
+                                onSetSongs(match.id, [...new Set([...drafted, ...roll.drawnSongIds])], [...warmUps, ...roll.warmUpSongIds]);
                                 setRolling(false);
                             }}
                             className={btnPrimary}

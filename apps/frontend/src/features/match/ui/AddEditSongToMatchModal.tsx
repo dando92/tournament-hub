@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import FormModal from "@/shared/components/ui/FormModal";
 import SongRollPanel from "@/features/song/ui/SongRollPanel";
 import AddEditSongTitleFields from "@/features/match/ui/AddEditSongTitleFields";
@@ -22,6 +23,11 @@ export default function AddEditSongToMatchModal(props: AddSongToMatchModalProps)
     divisionId: props.divisionId,
     matchId: props.matchId,
   });
+  const [counted, setCounted] = useState(true);
+
+  useEffect(() => {
+    if (props.open) setCounted(true);
+  }, [props.open]);
 
   const validate = () => {
     if (state.songAddType === "roll") {
@@ -40,8 +46,8 @@ export default function AddEditSongToMatchModal(props: AddSongToMatchModalProps)
   const handleSubmit = async () => {
     const sources: RoundSourceRequest[] =
       state.songAddType === "roll"
-        ? state.roll.drawnSongIds.map((songId) => ({ songId }))
-        : state.selectedSongs.map((song) => ({ songId: song.id }));
+        ? state.roll.drawnSongIds.map((songId) => ({ songId, counted: !state.roll.warmUpSongIds.includes(songId) }))
+        : state.selectedSongs.map((song) => ({ songId: song.id, counted }));
 
     if (props.editingRoundId !== null) {
       await props.onReplaceRoundSong(props.editingRoundId, sources[0]);
@@ -91,14 +97,27 @@ export default function AddEditSongToMatchModal(props: AddSongToMatchModalProps)
         {state.songAddType === "roll" ? (
           <SongRollPanel roll={state.roll} songGroups={state.songGroups} />
         ) : (
-          <AddEditSongTitleFields
-            songGroups={state.songGroups}
-            selectedGroupName={state.selectedGroupName}
-            selectedSongs={state.selectedSongs}
-            filteredSongs={state.filteredSongs}
-            onGroupChange={state.setSelectedGroupName}
-            onSongsSelect={state.setSelectedSongs}
-          />
+          <>
+            <AddEditSongTitleFields
+              songGroups={state.songGroups}
+              selectedGroupName={state.selectedGroupName}
+              selectedSongs={state.selectedSongs}
+              filteredSongs={state.filteredSongs}
+              onGroupChange={state.setSelectedGroupName}
+              onSongsSelect={state.setSelectedSongs}
+            />
+            <label className="mt-3 flex items-start gap-2 text-sm text-ui-text">
+              <input type="checkbox" className="mt-1" checked={counted} onChange={(event) => setCounted(event.target.checked)} />
+              <span>
+                <span className="font-semibold">Counts for points</span>
+                <span className="block text-xs text-ui-text-mute">
+                  {counted
+                    ? "Its scores give points and count towards averages and songs played."
+                    : "A warm-up: played and recorded, but left out of points, averages and songs played."}
+                </span>
+              </span>
+            </label>
+          </>
         )}
       </div>
     </FormModal>

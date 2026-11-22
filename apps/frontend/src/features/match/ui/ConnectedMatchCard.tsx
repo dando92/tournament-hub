@@ -58,6 +58,7 @@ export default function ConnectedMatchCard({
       }}
       onReplaceRoundSong={actions.replaceRoundSong}
       onDeleteRound={actions.deleteRound}
+      onSetRoundCounted={actions.setRoundCounted}
       onAddHandScoredRound={() => actions.addRound(match.id)}
       onChangePoints={actions.savePoints}
       onAddStandingToMatch={(playerId, roundId, percentage, _score, isFailed, scoreId) =>

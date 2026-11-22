@@ -7,6 +7,9 @@ export type {
   AdvancementRuleDto as AdvancementRule,
   MatchDto as Match,
   MatchRoundDto as Round,
+  TiebreakDto as Tiebreak,
+  TiebreakAlgorithm,
+  PoolStandingsDto as PoolStandings,
   ScoreDto as Score,
   CommitMatchResultResponseDto as CommitMatchResultResponse,
 } from "@tournament-hub/contracts";
@@ -40,6 +43,7 @@ export interface CreateMatchRequest {
   group: string;
   levels: string;
   songIds: number[];
+  warmUpSongIds?: number[];
   entrantIds: number[];
 }
 
@@ -47,4 +51,5 @@ export interface RoundSourceRequest {
   songId?: number;
   group?: string;
   level?: string;
+  counted?: boolean;
 }

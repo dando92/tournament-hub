@@ -15,7 +15,7 @@ export type DraftRename = NodeRef & { name: string };
 export type DraftRoute = { sourceKind: RoutableKind; sourceId: number; placement: number; targetKind: RoutableKind; targetId: number; slot: number };
 export type DraftSlot = { targetKind: RoutableKind; targetId: number; slot: number };
 export type DraftSeating = { matchId: number; entrantIds: number[] };
-export type DraftSongs = { matchId: number; songIds: number[] };
+export type DraftSongs = { matchId: number; songIds: number[]; warmUpSongIds?: number[] };
 export type EntrantRef = { id: number; name: string };
 
 export type StructureDraft = {
@@ -134,10 +134,15 @@ export function seatEntrants(draft: StructureDraft, matchId: number, entrantIds:
     return { ...draft, seated: [...draft.seated.filter((entry) => entry.matchId !== matchId), { matchId, entrantIds }] };
 }
 
-export function setMatchSongs(draft: StructureDraft, matchId: number, songIds: number[]): StructureDraft {
+export function setMatchSongs(draft: StructureDraft, matchId: number, songIds: number[], warmUpSongIds: number[] = []): StructureDraft {
     const rest = draft.songs.filter((entry) => entry.matchId !== matchId);
+    const warmUps = warmUpSongIds.filter((songId) => songIds.includes(songId));
 
-    return { ...draft, songs: songIds.length === 0 ? rest : [...rest, { matchId, songIds }] };
+    return { ...draft, songs: songIds.length === 0 ? rest : [...rest, { matchId, songIds, ...(warmUps.length > 0 ? { warmUpSongIds: warmUps } : {}) }] };
+}
+
+export function warmUpsOf(draft: StructureDraft, matchId: number): number[] {
+    return draft.songs.find((entry) => entry.matchId === matchId)?.warmUpSongIds ?? [];
 }
 
 export function seatingOf(draft: StructureDraft, matchId: number): number[] | undefined {
@@ -457,7 +462,7 @@ export function toStructurePlan(draft: StructureDraft, divisionName: string, tre
     }
     for (const entry of draft.songs) {
         const localId = ensure({ kind: "match", id: entry.matchId });
-        nodes.set(localId, { ...nodes.get(localId)!, songIds: entry.songIds });
+        nodes.set(localId, { ...nodes.get(localId)!, songIds: entry.songIds, ...(entry.warmUpSongIds ? { warmUpSongIds: entry.warmUpSongIds } : {}) });
     }
     for (const ref of draft.removed) {
         const localId = ensure(ref);

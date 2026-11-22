@@ -272,7 +272,7 @@ export default function StructurePage() {
                         onDelete={remove}
                         onDeleteRoute={deleteRoute}
                         onSeat={(matchId, entrantIds) => page.edit((draft) => seatEntrants(draft, matchId, entrantIds))}
-                        onSetSongs={(matchId, songIds) => page.edit((draft) => setMatchSongs(draft, matchId, songIds))}
+                        onSetSongs={(matchId, songIds, warmUpSongIds) => page.edit((draft) => setMatchSongs(draft, matchId, songIds, warmUpSongIds))}
                         onClearSelection={() => page.select(null)}
                     />
                 )}

@@ -9,6 +9,7 @@ export type RollSlot = {
     level: number;
     song: Song | null;
     locked: boolean;
+    warmUp: boolean;
 };
 
 type UseSongRollOptions = {
@@ -31,6 +32,7 @@ export function useSongRoll({ open, divisionId, matchId, tournamentId, songGroup
 
     const levels = parseRollLevels(levelsText);
     const drawnSongIds = slots.flatMap((slot) => (slot.song ? [slot.song.id] : []));
+    const warmUpSongIds = slots.flatMap((slot) => (slot.song && slot.warmUp ? [slot.song.id] : []));
 
     useEffect(() => {
         if (!open) {
@@ -108,7 +110,7 @@ export function useSongRoll({ open, divisionId, matchId, tournamentId, songGroup
 
                 const position = pending.findIndex((entry) => entry.index === index);
 
-                return { key: `slot-${nextKey++}`, level, song: drawn[position]?.song ?? null, locked: false };
+                return { key: `slot-${nextKey++}`, level, song: drawn[position]?.song ?? null, locked: false, warmUp: slots[index]?.warmUp ?? false };
             }));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : 'Unable to roll the songs.');
@@ -145,6 +147,10 @@ export function useSongRoll({ open, divisionId, matchId, tournamentId, songGroup
         setSlots((current) => current.map((slot) => (slot.key === key ? { ...slot, locked: !slot.locked } : slot)));
     }, []);
 
+    const toggleWarmUp = useCallback((key: string) => {
+        setSlots((current) => current.map((slot) => (slot.key === key ? { ...slot, warmUp: !slot.warmUp } : slot)));
+    }, []);
+
     const removeSlot = useCallback((key: string) => {
         setSlots((current) => {
             const remaining = current.filter((slot) => slot.key !== key);
@@ -163,6 +169,7 @@ export function useSongRoll({ open, divisionId, matchId, tournamentId, songGroup
         rolling,
         failure,
         drawnSongIds,
+        warmUpSongIds,
         canRoll: divisionId !== undefined && levels.length > 0 && !rolling,
         setLevelsText,
         setGroup: chooseGroup,
@@ -170,6 +177,7 @@ export function useSongRoll({ open, divisionId, matchId, tournamentId, songGroup
         rollAll,
         rerollSlot,
         toggleLock,
+        toggleWarmUp,
         removeSlot,
     };
 }
