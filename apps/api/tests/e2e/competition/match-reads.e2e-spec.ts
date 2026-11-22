@@ -184,6 +184,7 @@ describe('Match reads (e2e)', () => {
           name: 'First Player',
           type: 'player',
           status: 'active',
+          seedNum: null,
           participants: [
             {
               id: expect.any(Number),
@@ -198,6 +199,7 @@ describe('Match reads (e2e)', () => {
           name: 'Second Player',
           type: 'player',
           status: 'active',
+          seedNum: null,
           participants: [
             {
               id: expect.any(Number),
@@ -211,6 +213,7 @@ describe('Match reads (e2e)', () => {
       rounds: [
         {
           id: roundId,
+          counted: true,
           song: { id: songId, title: 'Read Model' },
           standings: [
             {
@@ -277,6 +280,7 @@ describe('Match reads (e2e)', () => {
     expect(match.rounds).toEqual([
       {
         id: roundId,
+        counted: true,
         song: null,
         standings: [
           {

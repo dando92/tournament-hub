@@ -99,7 +99,8 @@ export class StartggMatchReporter {
         entrantMappings: Map<number, string>,
     ): StartggBracketSetGameDataInput[] | undefined {
         const entrants = match.entrants ?? [];
-        if (entrants.length !== 2 || (match.rounds?.length ?? 0) === 0) {
+        const rounds = (match.rounds ?? []).filter((round) => round.counted !== false);
+        if (entrants.length !== 2 || rounds.length === 0) {
             return undefined;
         }
 
@@ -112,7 +113,7 @@ export class StartggMatchReporter {
             throw new BadRequestException(`Match ${match.id} cannot report game data because entrant mappings are incomplete`);
         }
 
-        return [...(match.rounds ?? [])]
+        return [...rounds]
             .sort((left, right) => left.id - right.id)
             .map((round, index) => {
                 const entrant1Score = this.getRoundPointsForPlayer(round, entrantInfos[0].playerId!);

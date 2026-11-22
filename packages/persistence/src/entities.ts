@@ -18,8 +18,8 @@ import { PhaseGroup } from './entities/phase-group.entity';
 import { PhaseGroupEntrant } from './entities/phase-group-entrant.entity';
 import { Schedule } from './entities/schedule.entity';
 import { ScheduleEntry } from './entities/schedule-entry.entity';
-import { MatchTiebreak } from './entities/match-tiebreak.entity';
-import { MatchTiebreakStanding } from './entities/match-tiebreak-standing.entity';
+import { Tiebreak } from './entities/tiebreak.entity';
+import { TiebreakStanding } from './entities/tiebreak-standing.entity';
 import { RunSubmission } from './entities/run-submission.entity';
 export type { ParticipantRole, ParticipantStatus } from './entities/participant.entity';
 export type { EntrantType, EntrantStatus } from './entities/entrant.entity';
@@ -32,6 +32,7 @@ export type { TournamentStatus } from './entities/tournament.entity';
 export type { ChartDifficulty } from './entities/song.entity';
 export type { ScoreSource } from './entities/score.entity';
 export type { ScheduleStatus } from './entities/schedule.entity';
+export type { TiebreakKind } from './entities/tiebreak.entity';
 export type {
     ExternalProvider,
     ExternalMappingLocalType,
@@ -58,8 +59,8 @@ export { PhaseGroup }
 export { PhaseGroupEntrant }
 export { Schedule }
 export { ScheduleEntry }
-export { MatchTiebreak }
-export { MatchTiebreakStanding }
+export { Tiebreak }
+export { TiebreakStanding }
 export { RunSubmission }
 
 export const Entities = [
@@ -83,7 +84,7 @@ export const Entities = [
     ,PhaseGroupEntrant
     ,Schedule
     ,ScheduleEntry
-    ,MatchTiebreak
-    ,MatchTiebreakStanding
+    ,Tiebreak
+    ,TiebreakStanding
     ,RunSubmission
 ];

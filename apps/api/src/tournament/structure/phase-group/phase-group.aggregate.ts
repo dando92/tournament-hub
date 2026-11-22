@@ -1,6 +1,10 @@
-import { Entrant, Phase, PhaseGroup, PhaseGroupEntrant, PhaseGroupState } from '@tournament-hub/persistence';
+import { BadRequestException } from '@nestjs/common';
+import { AdvancementRule, Entrant, Phase, PhaseGroup, PhaseGroupEntrant, PhaseGroupState, Player, Tiebreak } from '@tournament-hub/persistence';
+import type { MatchResultStateDto, TiebreakAlgorithm } from '@tournament-hub/contracts';
 
-import { poolTotals } from '@tournament/structure/phase-group/pool-totals';
+import { PlacementPointEntry, placementStatus, resolvePlacements } from '@tournament/competition/placement/placement.resolver';
+import { computeTiebreakValues } from '@tournament/competition/placement/tiebreak-algorithms';
+import { attemptInputs, attemptOf, clearAttemptStanding, invalidateAttempts, openAttempt, stateAttemptValue } from '@tournament/competition/placement/tiebreak-attempts';
 
 export type PhaseGroupAddress = {
     tournamentId: number;
@@ -31,13 +35,22 @@ export type Placement = {
 const DEFAULT_IDENTIFIER = 'Pool';
 const STATES: PhaseGroupState[] = ['pending', 'active', 'completed'];
 
+export type PhaseGroupRemovals = {
+    seatIds: number[];
+    tiebreakIds: number[];
+};
+
 export class PhaseGroupAggregate {
     private readonly removedSeatIds: number[] = [];
+    private readonly removedTiebreakIds: number[] = [];
 
-    private constructor(private readonly phaseGroup: PhaseGroup) {}
+    private constructor(
+        private readonly phaseGroup: PhaseGroup,
+        private readonly advancementRules: AdvancementRule[] = [],
+    ) {}
 
-    static of(phaseGroup: PhaseGroup): PhaseGroupAggregate {
-        return new PhaseGroupAggregate(phaseGroup);
+    static of(phaseGroup: PhaseGroup, advancementRules: AdvancementRule[] = []): PhaseGroupAggregate {
+        return new PhaseGroupAggregate(phaseGroup, advancementRules);
     }
 
     static create(details: PhaseGroupDetails, phase: Phase): PhaseGroupAggregate {
@@ -51,6 +64,8 @@ export class PhaseGroupAggregate {
         phaseGroup.phase = phase;
         phaseGroup.entrants = [];
         phaseGroup.matches = [];
+        phaseGroup.tiebreaks = [];
+        phaseGroup.result = null;
 
         return new PhaseGroupAggregate(phaseGroup);
     }
@@ -77,8 +92,12 @@ export class PhaseGroupAggregate {
         };
     }
 
-    get removals(): number[] {
-        return [...this.removedSeatIds];
+    get removals(): PhaseGroupRemovals {
+        return { seatIds: [...this.removedSeatIds], tiebreakIds: [...this.removedTiebreakIds] };
+    }
+
+    get state(): PhaseGroupState {
+        return this.phaseGroup.state;
     }
 
     get isDecided(): boolean {
@@ -87,21 +106,35 @@ export class PhaseGroupAggregate {
         return matches.length > 0 && matches.every((match) => Boolean(match.matchResult));
     }
 
+    get isFrozen(): boolean {
+        return Boolean(this.phaseGroup.result);
+    }
+
+    get tiebreaks(): Tiebreak[] {
+        return this.phaseGroup.tiebreaks ?? [];
+    }
+
+    get resultState(): MatchResultStateDto {
+        if (this.phaseGroup.result) {
+            return { status: 'completed', entries: this.phaseGroup.result, ambiguousTies: [] };
+        }
+
+        const points = this.pointEntries();
+        if (!points) {
+            return { status: 'incomplete', entries: [], ambiguousTies: [] };
+        }
+
+        const rules = this.advancementRules.filter((rule) => rule.sourceKind === 'phase_group' && rule.sourceId === this.phaseGroup.id);
+        const resolution = resolvePlacements(points, attemptInputs(this.tiebreaks), rules);
+
+        return { status: placementStatus(resolution), ...resolution };
+    }
+
+    // Entrants in placement order: the frozen result once there is one.
     get placements(): Entrant[] {
-        const entrantsById = new Map<number, Entrant>();
-        const matches = (this.phaseGroup.matches ?? []).map((match) => {
-            const pointsByPlayerId = new Map((match.matchResult?.playerPoints ?? []).map((entry) => [entry.playerId, entry.points]));
+        const entrantByPlayer = new Map(this.matchEntrants().map((entrant) => [entrant.participants?.[0]?.player?.id, entrant]));
 
-            return (match.entrants ?? []).map((entrant) => {
-                entrantsById.set(entrant.id, entrant);
-
-                return { entrantId: entrant.id, points: pointsByPlayerId.get(entrant.participants?.[0]?.player?.id) ?? 0 };
-            });
-        });
-
-        return poolTotals(matches)
-            .map((total) => entrantsById.get(total.entrantId))
-            .filter((entrant): entrant is Entrant => Boolean(entrant));
+        return this.resultState.entries.map((entry) => entrantByPlayer.get(entry.playerId)).filter((entrant): entrant is Entrant => Boolean(entrant));
     }
 
     describe(details: PhaseGroupDetails): void {
@@ -163,16 +196,99 @@ export class PhaseGroupAggregate {
         }
     }
 
-    complete(): void {
-        this.phaseGroup.state = 'completed';
+    // Freezes the result when it is ready, or records that a tie holds it.
+    resolve(): boolean {
+        const { status, entries } = this.resultState;
+        if (status === 'ready') {
+            this.phaseGroup.result = entries;
+            this.phaseGroup.state = 'completed';
+
+            return true;
+        }
+
+        this.phaseGroup.state = status === 'tiebreak_required' ? 'tiebreak_required' : this.phaseGroup.state === 'tiebreak_required' ? 'active' : this.phaseGroup.state;
+
+        return false;
     }
 
     reopen(): void {
+        this.phaseGroup.result = null;
         this.phaseGroup.state = 'active';
+        invalidateAttempts(this.tiebreaks);
+    }
+
+    addTiebreak(algorithm: TiebreakAlgorithm | null, players: Player[]): Tiebreak {
+        this.assertOpen();
+        const values = algorithm ? computeTiebreakValues(algorithm, players.map((player) => ({ playerId: player.id, averagePercentage: null, seed: this.seedOf(player.id) }))) : undefined;
+        const tiebreak = openAttempt(this.tiebreaks, this.resultState.ambiguousTies, players, { song: null, algorithm }, values);
+        this.phaseGroup.tiebreaks = [...this.tiebreaks, tiebreak];
+
+        return tiebreak;
+    }
+
+    removeTiebreak(tiebreakId: number): void {
+        this.assertOpen();
+        const tiebreak = this.tiebreakOf(tiebreakId);
+        this.phaseGroup.tiebreaks = this.tiebreaks.filter((candidate) => candidate !== tiebreak);
+        if (tiebreak.id) {
+            this.removedTiebreakIds.push(tiebreak.id);
+        }
+    }
+
+    upsertTiebreakPoints(tiebreakId: number, playerId: number, points: number): void {
+        this.assertOpen();
+        stateAttemptValue(this.tiebreakOf(tiebreakId), playerId, points);
+    }
+
+    clearTiebreakStanding(tiebreakId: number, playerId: number): void {
+        this.assertOpen();
+        clearAttemptStanding(this.tiebreakOf(tiebreakId), playerId);
     }
 
     settle(): void {
         this.removedSeatIds.length = 0;
+        this.removedTiebreakIds.length = 0;
+    }
+
+    private assertOpen(): void {
+        if (this.isFrozen) {
+            throw new BadRequestException(`Pool ${this.phaseGroup.id} is completed; reopen one of its matches to change its result`);
+        }
+    }
+
+    private tiebreakOf(tiebreakId: number): Tiebreak {
+        return attemptOf(this.tiebreaks, tiebreakId, `pool ${this.phaseGroup.id}`);
+    }
+
+    private matchEntrants(): Entrant[] {
+        const byId = new Map((this.phaseGroup.matches ?? []).flatMap((match) => match.entrants ?? []).map((entrant) => [entrant.id, entrant]));
+
+        return [...byId.values()];
+    }
+
+    private seedOf(playerId: number): number | null {
+        return this.matchEntrants().find((entrant) => entrant.participants?.[0]?.player?.id === playerId)?.seedNum ?? null;
+    }
+
+    // A pool's points are the committed points of its matches, so it has none
+    // until every match is committed.
+    private pointEntries(): PlacementPointEntry[] | null {
+        if (!this.isDecided) {
+            return null;
+        }
+
+        const totals = new Map<number, number>();
+        for (const match of this.phaseGroup.matches ?? []) {
+            const points = new Map((match.matchResult?.playerPoints ?? []).map((entry) => [entry.playerId, entry.points]));
+            for (const entrant of match.entrants ?? []) {
+                const playerId = entrant.participants?.[0]?.player?.id;
+                if (playerId) {
+                    totals.set(playerId, (totals.get(playerId) ?? 0) + (points.get(playerId) ?? 0));
+                }
+            }
+        }
+
+        return [...totals].map(([playerId, points]) => ({ playerId, points, seed: this.seedOf(playerId) }));
     }
 
     private newSeat(entrant: Entrant): PhaseGroupEntrant {

@@ -11,7 +11,7 @@ const STANDINGS_OF_DIVISION = `
             COALESCE(SUM(st."points"), 0)::int                    AS "points",
             COUNT(*) FILTER (WHERE r."songId" IS NOT NULL)::int   AS "songsPlayed"
     FROM        "standing" st
-    JOIN        "round" r ON r."id" = st."roundId"
+    JOIN        "round" r ON r."id" = st."roundId" AND r."counted"
     JOIN        "match" m ON m."id" = r."matchId"
     JOIN        "phase_group" pg ON pg."id" = m."phaseGroupId"
     JOIN        "phase" ph ON ph."id" = pg."phaseId"

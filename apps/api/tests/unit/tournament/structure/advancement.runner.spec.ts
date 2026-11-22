@@ -73,6 +73,7 @@ describe('AdvancementRunner', () => {
   };
   const controlRoom = {
     recalculateForMatch: jest.fn(),
+    recalculateForPhaseGroup: jest.fn(),
   };
 
   const manager = new AdvancementRunner(
@@ -211,13 +212,17 @@ describe('AdvancementRunner', () => {
     matchStore.load.mockResolvedValue(
       MatchAggregate.of({ id: 20, entrants: [winner], phaseGroup: { id: 31 } } as Match),
     );
-    poolsAre(pool(30, [source], [seat(winner.id, 1)]), pool(40, [], [seat(winner.id, 1)]));
+    const frozen = pool(30, [source], [seat(winner.id, 1)]);
+    frozen.entity.result = [{ playerId: 101, points: 1, placement: 1 }];
+    frozen.entity.state = 'completed';
+    poolsAre(frozen, pool(40, [], [seat(winner.id, 1)]));
 
     await manager.revertFromMatch(MatchAggregate.of(source));
 
     expect(savedEntrantIds(0)).toEqual([]);
     expect(savedPool(40).entrants).toEqual([]);
     expect(savedPool(30).state).toBe('active');
+    expect(savedPool(30).result).toBeNull();
     expect(savedPool(30).entrants[0].status).toBe('active');
   });
 

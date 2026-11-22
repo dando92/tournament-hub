@@ -4,19 +4,29 @@ import {
     Entrant,
     Match,
     MatchResult,
-    MatchTiebreak,
-    MatchTiebreakStanding,
     PhaseGroup,
     Player,
     Round,
     Score,
     Song,
     Standing,
+    Tiebreak,
 } from '@tournament-hub/persistence';
 import type { MatchState } from '@tournament-hub/persistence';
-import type { MatchResultStateDto } from '@tournament-hub/contracts';
+import type { MatchResultStateDto, TiebreakAlgorithm } from '@tournament-hub/contracts';
 import type { ScoringSystemProvider, ScoringSystemType } from '@tournament-hub/scoring';
-import { PlacementPointEntry, resolvePlacements, TiebreakPlacementInput } from '@match/placement.resolver';
+import { PlacementPointEntry, placementStatus, resolvePlacements } from '@tournament/competition/placement/placement.resolver';
+import { computeTiebreakValues } from '@tournament/competition/placement/tiebreak-algorithms';
+import {
+    AttemptRequest,
+    attemptInputs,
+    attemptOf,
+    attemptStandingOf,
+    clearAttemptStanding,
+    invalidateAttempts,
+    openAttempt,
+    stateAttemptValue,
+} from '@tournament/competition/placement/tiebreak-attempts';
 
 export type MatchAddress = {
     tournamentId: number;
@@ -51,10 +61,6 @@ type PlayedStanding = Standing & { score: Score };
 
 function isPlayed(standing: Standing): standing is PlayedStanding {
     return Boolean(standing.score);
-}
-
-function sameIds(left: number[], right: number[]): boolean {
-    return left.length === right.length && [...left].sort((a, b) => a - b).every((id, index) => id === right[index]);
 }
 
 export class MatchAggregate {
@@ -117,11 +123,8 @@ export class MatchAggregate {
         const points = this.calculatePoints();
         if (!points) return { status: 'incomplete', entries: [], ambiguousTies: [] };
 
-        const resolution = resolvePlacements(points, this.tiebreakPlacementInputs(), this.outgoingAdvancementRules());
-        return {
-            status: resolution.ambiguousTies.length > 0 ? 'tiebreak_required' : 'ready',
-            ...resolution,
-        };
+        const resolution = resolvePlacements(points, attemptInputs(this.tiebreaks), this.outgoingAdvancementRules());
+        return { status: placementStatus(resolution), ...resolution };
     }
 
     get state(): MatchState {
@@ -156,7 +159,7 @@ export class MatchAggregate {
         return this.match.rounds ?? [];
     }
 
-    get tiebreaks(): MatchTiebreak[] {
+    get tiebreaks(): Tiebreak[] {
         return this.match.tiebreaks ?? [];
     }
 
@@ -266,10 +269,11 @@ export class MatchAggregate {
         }
     }
 
-    addRound(song: Song | null): Round {
+    addRound(song: Song | null, counted = true): Round {
         this.invalidateTiebreaks();
         const round = new Round();
         round.song = song;
+        round.counted = counted;
         round.standings = [];
         this.match.rounds = [...this.rounds, round];
 
@@ -288,6 +292,24 @@ export class MatchAggregate {
 
         this.match.rounds = this.rounds.filter((candidate) => candidate.id !== roundId);
         this.removedRoundIds.add(roundId);
+        this.invalidateTiebreaks();
+    }
+
+    setRoundCounted(roundId: number, counted: boolean, scoringSystems: ScoringSystemProvider): void {
+        const round = this.roundOf(roundId);
+        if (round.counted === counted) {
+            return;
+        }
+        if (!round.song) {
+            throw new BadRequestException(`Round ${roundId} is hand-scored and always counts`);
+        }
+
+        round.counted = counted;
+        if (counted) {
+            this.rankIfComplete(round, scoringSystems);
+        } else {
+            (round.standings ?? []).forEach((standing) => (standing.points = 0));
+        }
         this.invalidateTiebreaks();
     }
 
@@ -333,31 +355,10 @@ export class MatchAggregate {
         this.invalidateTiebreaks();
     }
 
-    addTiebreak(song: Song | null, players: Player[]): MatchTiebreak {
+    addTiebreak(request: AttemptRequest, players: Player[]): Tiebreak {
         this.assertEditable();
-        const requested = [...players].map((player) => player.id).sort((left, right) => left - right);
-        const tie = this.resultState.ambiguousTies.find((candidate) =>
-            sameIds(candidate.playerIds, requested),
-        );
-        if (!tie) {
-            throw new BadRequestException('A tiebreak must contain exactly one currently ambiguous tied group');
-        }
-        if (this.tiebreaks.some((candidate) => !candidate.invalidated && !this.isTiebreakComplete(candidate))) {
-            throw new BadRequestException('Complete or remove the current tiebreak before adding another');
-        }
-
-        const tiebreak = new MatchTiebreak();
-        tiebreak.sequence = this.tiebreaks.reduce((maximum, candidate) => Math.max(maximum, candidate.sequence), 0) + 1;
-        tiebreak.invalidated = false;
-        tiebreak.song = song;
-        tiebreak.standings = players.map((player) => {
-            const standing = new MatchTiebreakStanding();
-            standing.player = player;
-            standing.score = null;
-            standing.manualPoints = song ? null : 0;
-
-            return standing;
-        });
+        const values = request.algorithm ? this.automaticValues(request.algorithm, players) : undefined;
+        const tiebreak = openAttempt(this.tiebreaks, this.resultState.ambiguousTies, players, request, values);
         this.match.tiebreaks = [...this.tiebreaks, tiebreak];
 
         return tiebreak;
@@ -376,31 +377,22 @@ export class MatchAggregate {
     upsertTiebreakScore(tiebreakId: number, player: Player, score: Score): void {
         const tiebreak = this.tiebreakOf(tiebreakId);
         if (tiebreak.invalidated) throw new BadRequestException(`Tiebreak ${tiebreakId} is invalidated`);
-        if (!tiebreak.song) throw new BadRequestException(`Tiebreak ${tiebreakId} is scored by hand`);
+        if (tiebreak.kind !== 'song') throw new BadRequestException(`Tiebreak ${tiebreakId} is not played on a song`);
         if (score.player?.id !== player.id || score.song?.id !== tiebreak.song.id) {
             throw new BadRequestException(`Score ${score.id} does not match the selected player and tiebreak song`);
         }
 
-        const standing = this.tiebreakStandingOf(tiebreak, player.id);
+        const standing = attemptStandingOf(tiebreak, player.id);
         standing.score = score;
-        standing.manualPoints = null;
+        standing.value = null;
     }
 
     upsertTiebreakPoints(tiebreakId: number, playerId: number, points: number): void {
-        const tiebreak = this.tiebreakOf(tiebreakId);
-        if (tiebreak.invalidated) throw new BadRequestException(`Tiebreak ${tiebreakId} is invalidated`);
-        if (tiebreak.song) throw new BadRequestException(`Tiebreak ${tiebreakId} is scored from a song`);
-
-        const standing = this.tiebreakStandingOf(tiebreak, playerId);
-        standing.score = null;
-        standing.manualPoints = points;
+        stateAttemptValue(this.tiebreakOf(tiebreakId), playerId, points);
     }
 
     clearTiebreakStanding(tiebreakId: number, playerId: number): void {
-        const tiebreak = this.tiebreakOf(tiebreakId);
-        const standing = this.tiebreakStandingOf(tiebreak, playerId);
-        standing.score = null;
-        standing.manualPoints = tiebreak.song ? null : 0;
+        clearAttemptStanding(this.tiebreakOf(tiebreakId), playerId);
     }
 
     commit(): void {
@@ -447,11 +439,15 @@ export class MatchAggregate {
         );
     }
 
+    private get countedRounds(): Round[] {
+        return this.rounds.filter((round) => round.counted !== false);
+    }
+
     private calculatePoints(): PlacementPointEntry[] | null {
         const playerIds = this.singlesPlayerIds();
-        if (playerIds.length === 0 || this.rounds.length === 0) return null;
+        if (playerIds.length === 0 || this.countedRounds.length === 0) return null;
 
-        const everyRoundSettled = this.rounds.every((round) =>
+        const everyRoundSettled = this.countedRounds.every((round) =>
             round.song
                 ? playerIds.every((playerId) =>
                     (round.standings ?? []).some((standing) => standing.player.id === playerId),
@@ -462,19 +458,20 @@ export class MatchAggregate {
 
         const playerPoints = playerIds.map((playerId) => ({
             playerId,
-            points: this.rounds.reduce((total, round) => {
+            points: this.countedRounds.reduce((total, round) => {
                 const standing = (round.standings ?? []).find((candidate) => candidate.player.id === playerId);
 
                 return total + (standing?.points ?? 0);
             }, 0),
             averagePercentage: this.averagePercentageOf(playerId),
+            seed: this.seedOf(playerId),
         }));
 
         return playerPoints;
     }
 
     private averagePercentageOf(playerId: number): number | null {
-        const percentages = this.rounds
+        const percentages = this.countedRounds
             .flatMap((round) => round.standings ?? [])
             .filter((standing) => standing.player?.id === playerId)
             .filter(isPlayed)
@@ -488,51 +485,28 @@ export class MatchAggregate {
         return percentages.reduce((total, percentage) => total + percentage, 0) / percentages.length;
     }
 
-    private tiebreakPlacementInputs(): TiebreakPlacementInput[] {
-        return this.tiebreaks.map((tiebreak) => ({
-            id: tiebreak.id ?? 0,
-            sequence: tiebreak.sequence,
-            invalidated: tiebreak.invalidated,
-            complete: this.isTiebreakComplete(tiebreak),
-            entries: (tiebreak.standings ?? []).map((standing) => ({
-                playerId: standing.player.id,
-                value: tiebreak.song ? Number(standing.score?.percentage ?? 0) : standing.manualPoints ?? null,
-                isFailed: tiebreak.song ? standing.score?.isFailed ?? null : null,
-            })),
-        }));
+    private seedOf(playerId: number): number | null {
+        const entrant = this.entrants.find((candidate) => candidate.participants?.[0]?.player?.id === playerId);
+
+        return entrant?.seedNum ?? null;
+    }
+
+    private automaticValues(algorithm: TiebreakAlgorithm, players: Player[]): Map<number, number | null> {
+        const evidence = players.map((player) => ({ playerId: player.id, averagePercentage: this.averagePercentageOf(player.id), seed: this.seedOf(player.id) }));
+
+        return computeTiebreakValues(algorithm, evidence);
     }
 
     private outgoingAdvancementRules(): AdvancementRule[] {
         return this.advancementRules.filter((rule) => rule.sourceKind === 'match' && rule.sourceId === this.match.id);
     }
 
-    private isTiebreakComplete(tiebreak: MatchTiebreak): boolean {
-        const standings = tiebreak.standings ?? [];
-        if (standings.length < 2) return false;
-
-        return tiebreak.song
-            ? standings.every((standing) => Boolean(standing.score))
-            : standings.some((standing) => (standing.manualPoints ?? 0) > 0);
-    }
-
-    private tiebreakOf(tiebreakId: number): MatchTiebreak {
-        const tiebreak = this.tiebreaks.find((candidate) => candidate.id === tiebreakId);
-        if (!tiebreak) throw new NotFoundException(`Tiebreak with id ${tiebreakId} not found in match ${this.match.id}`);
-
-        return tiebreak;
-    }
-
-    private tiebreakStandingOf(tiebreak: MatchTiebreak, playerId: number): MatchTiebreakStanding {
-        const standing = (tiebreak.standings ?? []).find((candidate) => candidate.player?.id === playerId);
-        if (!standing) throw new BadRequestException(`Player ${playerId} does not participate in tiebreak ${tiebreak.id}`);
-
-        return standing;
+    private tiebreakOf(tiebreakId: number): Tiebreak {
+        return attemptOf(this.tiebreaks, tiebreakId, `match ${this.match.id}`);
     }
 
     private invalidateTiebreaks(): void {
-        this.tiebreaks.forEach((tiebreak) => {
-            tiebreak.invalidated = true;
-        });
+        invalidateAttempts(this.tiebreaks);
     }
 
     private roundOf(roundId: number): Round {
@@ -578,7 +552,9 @@ export class MatchAggregate {
     }
 
     private rankIfComplete(round: Round, scoringSystems: ScoringSystemProvider): void {
-        if (!this.isRoundComplete(round)) return;
+        if (round.counted === false || !this.isRoundComplete(round)) {
+            return;
+        }
 
         const scoringSystem = scoringSystems.getScoringSystem(this.match.scoringSystem);
         if (!scoringSystem) throw new Error(`Unknown scoring system ${this.match.scoringSystem}`);

@@ -114,6 +114,11 @@ export class CreateMatchWithSongsDto {
   @IsArray()
   songIds?: number[];
 
+  @ApiProperty({ description: 'Songs among songIds drawn as warm-ups: played and recorded, but not counted', required: false })
+  @IsOptional()
+  @IsArray()
+  warmUpSongIds?: number[];
+
   getCreateMatchDto() : CreateMatchDto {
         const createDto = new CreateMatchDto();
         createDto.name = this.name;
@@ -138,6 +143,11 @@ export class RoundSourceDto {
   @IsOptional()
   @IsString()
   level?: string;
+
+  @ApiProperty({ description: 'Whether the round counts for points; false records a warm-up', required: false })
+  @IsOptional()
+  @IsBoolean()
+  counted?: boolean;
 }
 
 export class UpdateMatchActiveDto {

@@ -21,6 +21,7 @@ export type CreateMatchInput = MatchDetails & {
     phaseGroupId: number;
     entrantIds?: number[];
     songIds?: number[];
+    warmUpSongIds?: number[];
     group?: string;
     levels?: string;
 };
@@ -68,7 +69,8 @@ export class MatchCommands {
         const match = MatchAggregate.create(input, phaseGroup, entrants);
 
         const songs = await this.rolledSongs(match, input);
-        songs.forEach((song) => match.addRound(song));
+        const warmUps = new Set(input.warmUpSongIds ?? []);
+        songs.forEach((song) => match.addRound(song, !warmUps.has(song.id)));
 
         await this.store.save(match);
         await this.versions.bump(match.address.divisionId);
@@ -191,8 +193,12 @@ export class MatchCommands {
         const match = await this.store.loadOrFail(matchId);
         const before = match.poolState;
         match.assertEditable();
-        match.removeRound(roundId);
-        await this.addRounds(match, source);
+        if (source.songId || source.level) {
+            match.removeRound(roundId);
+            await this.addRounds(match, source);
+        } else if (source.counted !== undefined) {
+            match.setRoundCounted(roundId, source.counted, this.scoringSystems);
+        }
 
         await this.store.save(match);
         await this.controlRoom.recalculateForMatch(match.id);
@@ -244,69 +250,6 @@ export class MatchCommands {
         }
         match.assertEditable();
         match.removeStanding(roundId, playerId);
-
-        await this.store.save(match);
-        await this.recalculateScheduleIfMoved(match, before);
-        await this.announce(match, before);
-    }
-
-    async addTiebreak(matchId: number, playerIds: number[], songId?: number): Promise<number> {
-        const match = await this.store.loadOrFail(matchId);
-        const before = match.poolState;
-        match.assertEditable();
-        const players = await this.store.loadPlayers(playerIds);
-        const song = songId ? (await this.store.loadSongs([songId]))[0] : null;
-        const tiebreak = match.addTiebreak(song, playerIds.map((playerId) => players.get(playerId)));
-
-        await this.store.save(match);
-        await this.recalculateScheduleIfMoved(match, before);
-        await this.announce(match, before);
-
-        return tiebreak.id;
-    }
-
-    async removeTiebreak(matchId: number, tiebreakId: number): Promise<void> {
-        const match = await this.store.loadOrFail(matchId);
-        const before = match.poolState;
-        match.assertEditable();
-        match.removeTiebreak(tiebreakId);
-
-        await this.store.save(match);
-        await this.recalculateScheduleIfMoved(match, before);
-        await this.announce(match, before);
-    }
-
-    async upsertTiebreakScore(matchId: number, tiebreakId: number, playerId: number, input: ScoreInput): Promise<void> {
-        const match = await this.store.loadOrFail(matchId);
-        const before = match.poolState;
-        match.assertEditable();
-        const player = await this.store.loadPlayer(playerId);
-        const score = input.scoreId
-            ? await this.store.loadAssignableTiebreakScore(input.scoreId, tiebreakId, playerId)
-            : this.draftScore(player, match.tiebreakSongOf(tiebreakId), input);
-        match.upsertTiebreakScore(tiebreakId, player, score);
-
-        await this.store.save(match);
-        await this.recalculateScheduleIfMoved(match, before);
-        await this.announce(match, before);
-    }
-
-    async upsertTiebreakPoints(matchId: number, tiebreakId: number, playerId: number, points: number): Promise<void> {
-        const match = await this.store.loadOrFail(matchId);
-        const before = match.poolState;
-        match.assertEditable();
-        match.upsertTiebreakPoints(tiebreakId, playerId, points);
-
-        await this.store.save(match);
-        await this.recalculateScheduleIfMoved(match, before);
-        await this.announce(match, before);
-    }
-
-    async clearTiebreakStanding(matchId: number, tiebreakId: number, playerId: number): Promise<void> {
-        const match = await this.store.loadOrFail(matchId);
-        const before = match.poolState;
-        match.assertEditable();
-        match.clearTiebreakStanding(tiebreakId, playerId);
 
         await this.store.save(match);
         await this.recalculateScheduleIfMoved(match, before);
@@ -403,7 +346,7 @@ export class MatchCommands {
         }
 
         const songs = await this.rolledSongs(match, source);
-        songs.forEach((song) => match.addRound(song));
+        songs.forEach((song) => match.addRound(song, source.counted ?? true));
     }
 
     private async rolledSongs(match: MatchAggregate, source: {

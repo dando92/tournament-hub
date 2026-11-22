@@ -1,4 +1,4 @@
-import { AdvancementRouting, resolvePlacements, TiebreakPlacementInput } from "@match/placement.resolver";
+import { AdvancementRouting, resolvePlacements, TiebreakPlacementInput } from "@tournament/competition/placement/placement.resolver";
 
 function rule(sourcePlacement: number, targetId: number, targetSlot = sourcePlacement): AdvancementRouting {
     return {
@@ -152,5 +152,44 @@ describe("resolvePlacements", () => {
 
             expect(result.entries.map((entry) => entry.playerId)).toEqual([9, 8, 7]);
         });
+    });
+
+    describe("with the division seeds", () => {
+        it("falls back to the seed once the average cannot separate", () => {
+            const result = resolvePlacements([
+                { playerId: 1, points: 6, averagePercentage: null, seed: 4 },
+                { playerId: 2, points: 6, averagePercentage: null, seed: 1 },
+            ], [], []);
+
+            expect(result.entries).toEqual([
+                { playerId: 2, points: 6, placement: 1 },
+                { playerId: 1, points: 6, placement: 2 },
+            ]);
+        });
+
+        it("splits by seed only what the average left tied", () => {
+            const result = resolvePlacements([
+                { playerId: 1, points: 6, averagePercentage: 90, seed: 3 },
+                { playerId: 2, points: 6, averagePercentage: 90, seed: 2 },
+                { playerId: 3, points: 6, averagePercentage: 95, seed: 9 },
+            ], [], []);
+
+            expect(result.entries.map((entry) => [entry.playerId, entry.placement])).toEqual([[3, 1], [2, 2], [1, 3]]);
+        });
+
+        it("never decides an advancement by seed alone", () => {
+            const result = resolvePlacements([
+                { playerId: 1, points: 6, seed: 4 },
+                { playerId: 2, points: 6, seed: 1 },
+            ], [], [rule(1, 20), rule(2, 30)]);
+
+            expect(result.ambiguousTies).toEqual([{ playerIds: [1, 2], fromPlacement: 1, toPlacement: 2 }]);
+        });
+    });
+
+    it("ranks a player an automatic attempt has no value for last", () => {
+        const result = resolvePlacements(tied, [{ ...attempt(1, []), entries: [{ playerId: 1, value: null, isFailed: null }, { playerId: 2, value: -7, isFailed: null }] }], [rule(1, 20), rule(2, 30)]);
+
+        expect(result.entries.map((entry) => entry.playerId)).toEqual([2, 1, 3]);
     });
 });

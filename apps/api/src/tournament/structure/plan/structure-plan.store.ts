@@ -237,7 +237,7 @@ export class StructurePlanStore {
                 await this.seat(manager, matchId, node);
             }
             if (node.songIds?.length) {
-                await this.addRounds(manager, matchId, node.songIds);
+                await this.addRounds(manager, matchId, node.songIds, node.warmUpSongIds ?? []);
             }
         }
     }
@@ -260,7 +260,7 @@ export class StructurePlanStore {
         await manager.save(Match, match);
     }
 
-    private async addRounds(manager: EntityManager, matchId: number, songIds: number[]): Promise<void> {
+    private async addRounds(manager: EntityManager, matchId: number, songIds: number[], warmUpSongIds: number[]): Promise<void> {
         const wanted = [...new Set(songIds)];
         const songs = await manager.find(Song, { where: { id: In(wanted) } });
         if (songs.length !== wanted.length) {
@@ -272,7 +272,7 @@ export class StructurePlanStore {
         const match = await manager.findOneBy(Match, { id: matchId });
 
         for (const song of songs.filter((candidate) => !played.has(candidate.id))) {
-            await manager.save(Round, manager.create(Round, { match: match!, song, standings: [] }));
+            await manager.save(Round, manager.create(Round, { match: match!, song, counted: !warmUpSongIds.includes(song.id), standings: [] }));
         }
     }
 

@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Patch, Post, UseGuards, ValidationPipe } from '@nestjs/common';
-import { CreatedResourceDto } from '@tournament-hub/contracts';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, NotFoundException, Param, Patch, Post, UseGuards, ValidationPipe } from '@nestjs/common';
+import { CreatedResourceDto, PoolStandingsDto } from '@tournament-hub/contracts';
+import { PhaseGroupQueries } from '@tournament/structure/phase-group/phase-group.queries';
 import { CreatePhaseGroupDto, UpdatePhaseGroupDto } from '@tournament/structure/phase-group/phase-group.requests';
 import { PhaseGroupCommands } from '@tournament/structure/phase-group/phase-group.commands';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
@@ -7,7 +8,20 @@ import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/t
 @UseGuards(TournamentOpenGuard)
 @Controller()
 export class PhaseGroupsController {
-    constructor(private readonly commands: PhaseGroupCommands) {}
+    constructor(
+        private readonly commands: PhaseGroupCommands,
+        private readonly queries: PhaseGroupQueries,
+    ) {}
+
+    @Get('phase-groups/:id/standings')
+    async standings(@Param('id') id: number): Promise<PoolStandingsDto> {
+        const standings = await this.queries.standings(Number(id));
+        if (!standings) {
+            throw new NotFoundException(`PhaseGroup with ID ${id} not found`);
+        }
+
+        return standings;
+    }
 
     @Post('phases/:phaseId/phase-groups')
     @RequireOpenTournament({ entity: 'phase', location: 'params', field: 'phaseId' })

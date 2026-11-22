@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { Match, Round } from "@/features/match/model/types";
 import { matchPointsOf } from "@/features/match/model/matchPoints";
+import { formatAutomaticValue } from "@/features/match/model/tiebreaks";
 import { Player } from "@/features/participant/model/types";
 import DeleteConfirmButton from "@/shared/components/ui/DeleteConfirmButton";
 import { btnCreateIcon } from "@/styles/buttonStyles";
@@ -161,13 +162,15 @@ export default function MatchRow({
         }
 
         const song = round.song;
+        const warmUp = round.counted === false;
+        const warmUpEdges = warmUp ? " border-x border-dashed border-ui-border-strong" : "";
         const key = `${player.id}-${round.id}`;
         const scoreData = scoreTable[key];
         const playerDisabled = scoreData?.isFailed && scoreData?.percentage === -1;
 
         if (playerDisabled) {
           return (
-            <td key={round.id} className="px-1 sm:px-3 py-2 bg-ui-selected text-center">
+            <td key={round.id} className={`px-1 sm:px-3 py-2 bg-ui-selected text-center${warmUpEdges}`}>
               <div className="flex flex-col items-center gap-1">
                 <span className="text-xs text-ui-text-mute italic">disabled</span>
                 {controls && (
@@ -185,7 +188,7 @@ export default function MatchRow({
 
         if (!scoreData) {
           return (
-            <td key={round.id} className="px-1 sm:px-3 py-2 text-center">
+            <td key={round.id} className={`px-1 sm:px-3 py-2 text-center${warmUpEdges}`}>
               {controls ? (
                 <button
                   onClick={() => onOpenAddStanding(player.id, round.id, player.playerName, song.title)}
@@ -204,7 +207,7 @@ export default function MatchRow({
         return (
           <td
             key={round.id}
-            className="px-1 sm:px-3 py-2 text-center"
+            className={`px-1 sm:px-3 py-2 text-center${warmUpEdges}`}
           >
             <button
               type="button"
@@ -229,7 +232,7 @@ export default function MatchRow({
               title={controls ? "Edit or delete standing" : undefined}
             >
               <div className="flex min-h-7 items-center justify-center gap-1.5">
-                <span className={`match-score-percentage font-bold text-base ${scoreData.isFailed ? "text-state-failed" : "text-ui-text"}`}>
+                <span className={`match-score-percentage font-bold text-base ${scoreData.isFailed ? "text-state-failed" : warmUp ? "text-ui-text-soft" : "text-ui-text"}`}>
                   {scoreData.percentage.toFixed(2)}%
                 </span>
                 {scoreData.isFailed && (
@@ -237,7 +240,7 @@ export default function MatchRow({
                 )}
               </div>
               <div className="-mt-1 flex min-h-4 items-center justify-center sm:mt-0 sm:min-h-6">
-                <span className="text-xs text-ui-text-mute">{scoreData.score} pts</span>
+                {!warmUp && <span className="text-xs text-ui-text-mute">{scoreData.score} pts</span>}
               </div>
             </button>
           </td>
@@ -252,6 +255,13 @@ export default function MatchRow({
       {match.tiebreaks.map((tiebreak) => {
         const standing = tiebreak.standings.find((candidate) => candidate.player.id === player.id);
         if (!standing) return <td key={tiebreak.id} className="border-l border-ui-border px-3 py-2 text-center text-ui-text-mute">—</td>;
+        if (tiebreak.kind === "automatic") {
+          return (
+            <td key={tiebreak.id} className="border-l border-ui-border bg-ui-selected/40 px-3 py-2 text-center font-bold text-ui-text-soft">
+              {formatAutomaticValue(tiebreak.algorithm, standing.value)}
+            </td>
+          );
+        }
         if (tiebreak.song) {
           if (!standing.score) {
             return (
@@ -292,7 +302,7 @@ export default function MatchRow({
           );
         }
 
-        const points = standing.manualPoints ?? 0;
+        const points = standing.value ?? 0;
         return (
           <td key={tiebreak.id} className="border-l border-ui-border bg-ui-selected/40 px-2 py-2 text-center">
             {controls && !tiebreak.invalidated ? (

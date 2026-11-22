@@ -13,6 +13,8 @@ export type PlayPlanPlayerDto = {
 export type PlayPlanSongDto = {
     songId: number;
     title: string;
+    // False for a warm-up: played and recorded, but outside every calculation.
+    counted: boolean;
 };
 
 export type PlayPlanMatchDto = {

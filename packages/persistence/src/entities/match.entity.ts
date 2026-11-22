@@ -15,7 +15,7 @@ import { Round } from './round.entity'
 import { Entrant } from './entrant.entity'
 import { MatchResult } from './match_result.entity'
 import { PhaseGroup } from './phase-group.entity'
-import { MatchTiebreak } from './match-tiebreak.entity'
+import { Tiebreak } from './tiebreak.entity'
 
 export type MatchState = 'open' | 'partial' | 'ready' | 'tiebreak_required' | 'completed';
 
@@ -50,8 +50,8 @@ export class Match {
   @OneToMany(() => Round, (round) => round.match, { cascade: true  })
   rounds: Round[];
 
-  @OneToMany(() => MatchTiebreak, (tiebreak) => tiebreak.match, { cascade: true })
-  tiebreaks: MatchTiebreak[];
+  @OneToMany(() => Tiebreak, (tiebreak) => tiebreak.match, { cascade: true })
+  tiebreaks: Tiebreak[];
 
   @OneToOne(() => MatchResult, (matchResult) => matchResult.match, {
     cascade: true,

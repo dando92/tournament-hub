@@ -32,12 +32,58 @@ export class AdvancementRunner {
 
     async advanceFromMatch(match: MatchAggregate): Promise<void> {
         await this.applyRules('match', match.id, match.entrantsByPlacement(), 'place');
-        await this.updatePhaseGroupCompletion(match.phaseGroupId);
+        await this.resolvePool(match.phaseGroupId);
     }
 
     async revertFromMatch(match: MatchAggregate): Promise<void> {
         await this.applyRules('match', match.id, match.entrantsByPlacement(), 'remove');
-        await this.revertPhaseGroupCompletion(match.phaseGroupId);
+        await this.reopenPool(match.phaseGroupId);
+    }
+
+    // Freezes and advances a pool whose result is ready; a pool held by a tie
+    // records it and waits for a pool tiebreak.
+    async resolvePool(phaseGroupId: number): Promise<void> {
+        if (!phaseGroupId) {
+            return;
+        }
+
+        const phaseGroup = await this.phaseGroups.load(phaseGroupId);
+        if (!phaseGroup || phaseGroup.isFrozen) {
+            return;
+        }
+
+        const before = phaseGroup.state;
+        if (phaseGroup.resolve()) {
+            const advanced = await this.applyRules('phase_group', phaseGroupId, phaseGroup.placements, 'place');
+            phaseGroup.markAdvanced(advanced.map((entrant) => entrant.id));
+        } else if (phaseGroup.state === before) {
+            return;
+        }
+
+        await this.phaseGroups.save(phaseGroup);
+        await this.publisher.emitPhaseGroupUpdate(phaseGroup.address);
+        await this.controlRoom.recalculateForPhaseGroup(phaseGroupId);
+    }
+
+    private async reopenPool(phaseGroupId: number): Promise<void> {
+        if (!phaseGroupId) {
+            return;
+        }
+
+        const phaseGroup = await this.phaseGroups.load(phaseGroupId);
+        if (!phaseGroup) {
+            return;
+        }
+
+        if (phaseGroup.isFrozen) {
+            await this.applyRules('phase_group', phaseGroupId, phaseGroup.placements, 'remove');
+            phaseGroup.markAdvanced([]);
+        }
+        phaseGroup.reopen();
+
+        await this.phaseGroups.save(phaseGroup);
+        await this.publisher.emitPhaseGroupUpdate(phaseGroup.address);
+        await this.controlRoom.recalculateForPhaseGroup(phaseGroupId);
     }
 
     private async applyRules(
@@ -91,34 +137,6 @@ export class AdvancementRunner {
             if (direction === 'place') phaseGroup.place({ entrant, slot: rule.targetSlot, sourceAdvancementRuleId: rule.id });
             else phaseGroup.release(entrant.id);
         }
-
-        await this.phaseGroups.save(phaseGroup);
-        await this.publisher.emitPhaseGroupUpdate(phaseGroup.address);
-    }
-
-    private async updatePhaseGroupCompletion(phaseGroupId: number): Promise<void> {
-        if (!phaseGroupId) return;
-
-        const phaseGroup = await this.phaseGroups.load(phaseGroupId);
-        if (!phaseGroup?.isDecided) return;
-
-        const advanced = await this.applyRules('phase_group', phaseGroupId, phaseGroup.placements, 'place');
-        phaseGroup.markAdvanced(advanced.map((entrant) => entrant.id));
-        phaseGroup.complete();
-
-        await this.phaseGroups.save(phaseGroup);
-        await this.publisher.emitPhaseGroupUpdate(phaseGroup.address);
-    }
-
-    private async revertPhaseGroupCompletion(phaseGroupId: number): Promise<void> {
-        if (!phaseGroupId) return;
-
-        const phaseGroup = await this.phaseGroups.load(phaseGroupId);
-        if (!phaseGroup) return;
-
-        await this.applyRules('phase_group', phaseGroupId, phaseGroup.placements, 'remove');
-        phaseGroup.markAdvanced([]);
-        phaseGroup.reopen();
 
         await this.phaseGroups.save(phaseGroup);
         await this.publisher.emitPhaseGroupUpdate(phaseGroup.address);

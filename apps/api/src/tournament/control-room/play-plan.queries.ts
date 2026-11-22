@@ -10,7 +10,7 @@ type LaneRow = {
     matchId: number | null;
     matchName: string | null;
     players: Array<{ id: number; name: string }> | null;
-    songs: Array<{ songId: number; title: string }> | null;
+    songs: Array<{ songId: number; title: string; counted: boolean }> | null;
 };
 
 const LANES_OF_TOURNAMENT = `
@@ -47,7 +47,8 @@ const LANES_OF_TOURNAMENT = `
     playable AS (
         SELECT  l."matchId" AS "matchId",
                 r."songId"  AS "songId",
-                r."id"      AS "ordinal"
+                r."id"      AS "ordinal",
+                r."counted" AS "counted"
         FROM    lane l
         JOIN    "round" r ON r."matchId" = l."matchId"
         WHERE   r."songId" IS NOT NULL
@@ -56,9 +57,10 @@ const LANES_OF_TOURNAMENT = `
 
         SELECT  l."matchId",
                 mt."songId",
-                mt."id" + 1000000
+                mt."id" + 1000000,
+                TRUE
         FROM    lane l
-        JOIN    "match_tiebreak" mt ON mt."matchId" = l."matchId"
+        JOIN    "tiebreak" mt ON mt."matchId" = l."matchId"
         WHERE   mt."invalidated" = FALSE
             AND mt."songId" IS NOT NULL
     ),
@@ -66,14 +68,15 @@ const LANES_OF_TOURNAMENT = `
         SELECT      p."matchId"        AS "matchId",
                     so."id"            AS "songId",
                     so."title"         AS "title",
-                    MIN(p."ordinal")   AS "ordinal"
+                    MIN(p."ordinal")   AS "ordinal",
+                    bool_or(p."counted") AS "counted"
         FROM        playable p
         JOIN        "song" so ON so."id" = p."songId"
         GROUP BY    p."matchId", so."id", so."title"
     ),
     lane_songs AS (
         SELECT      "matchId",
-                    json_agg(json_build_object('songId', "songId", 'title', "title")
+                    json_agg(json_build_object('songId', "songId", 'title', "title", 'counted', "counted")
                              ORDER BY "ordinal", "songId") AS "songs"
         FROM        lane_song
         GROUP BY    "matchId"

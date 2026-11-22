@@ -28,6 +28,7 @@ export type EntrantDto = {
     name: string;
     type: EntrantType;
     status: EntrantStatus;
+    seedNum?: number | null;
     participants: ParticipantDto[];
 };
 

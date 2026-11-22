@@ -449,7 +449,7 @@ describe('MatchAggregate', () => {
         null,
         [advancementRule(1, 30), advancementRule(2, 40)],
       );
-      const tiebreak = tied.addTiebreak(null, [first, second]);
+      const tiebreak = tied.addTiebreak({ song: null, algorithm: null }, [first, second]);
       tiebreak.id = 50;
       tied.upsertTiebreakPoints(50, first.id, 2);
       tied.upsertTiebreakPoints(50, second.id, 3);
@@ -471,7 +471,7 @@ describe('MatchAggregate', () => {
         null,
         [advancementRule(1, 30), advancementRule(2, 40)],
       );
-      tied.addTiebreak(null, [first, second]).id = 50;
+      tied.addTiebreak({ song: null, algorithm: null }, [first, second]).id = 50;
 
       expect(tied.resultState.status).toBe('tiebreak_required');
       expect(() => tied.commit()).toThrow(BadRequestException);
@@ -486,7 +486,7 @@ describe('MatchAggregate', () => {
         null,
         [advancementRule(1, 30), advancementRule(2, 40)],
       );
-      tied.addTiebreak(null, [first, second]).id = 50;
+      tied.addTiebreak({ song: null, algorithm: null }, [first, second]).id = 50;
       tied.upsertTiebreakPoints(50, second.id, 1);
 
       expect(tied.resultState.status).toBe('ready');
@@ -508,9 +508,9 @@ describe('MatchAggregate', () => {
         null,
         [advancementRule(1, 30), advancementRule(2, 40)],
       );
-      tied.addTiebreak(null, [first, second]).id = 50;
+      tied.addTiebreak({ song: null, algorithm: null }, [first, second]).id = 50;
 
-      expect(() => tied.addTiebreak(null, [first, second])).toThrow(BadRequestException);
+      expect(() => tied.addTiebreak({ song: null, algorithm: null }, [first, second])).toThrow(BadRequestException);
     });
 
     it('invalidates tiebreak evidence when ordinary scoring changes', () => {
@@ -522,7 +522,7 @@ describe('MatchAggregate', () => {
         null,
         [advancementRule(1, 30), advancementRule(2, 40)],
       );
-      const tiebreak = tied.addTiebreak(null, [first, second]);
+      const tiebreak = tied.addTiebreak({ song: null, algorithm: null }, [first, second]);
 
       tied.upsertPoints(HAND_SCORED_ROUND_ID, first, 2);
 
@@ -663,5 +663,88 @@ describe('MatchAggregate', () => {
       expect(filled.removeEntrant(1, scoringSystems(jest.fn()))).toBe(true);
       expect(filled.removeEntrant(1, scoringSystems(jest.fn()))).toBe(false);
     });
+  });
+});
+
+describe('MatchAggregate with warm-ups and automatic tiebreaks', () => {
+  const first = player(101);
+  const second = player(102);
+  const WARM_UP = { id: 11, title: 'Warm-up' } as Song;
+
+  function seeded(id: number, playerId: number, seedNum: number): Entrant {
+    return { ...entrant(id, playerId), seedNum } as Entrant;
+  }
+
+  function warmUpRound(standings: Standing[] = []): Round {
+    return { id: 32, song: WARM_UP, counted: false, standings } as Round;
+  }
+
+  it('settles and sums only the counted rounds', () => {
+    const played = match(
+      [entrant(1, first.id), entrant(2, second.id)],
+      [
+        warmUpRound([standing(300, first, score(400, first, 99, WARM_UP))]),
+        playedRound([standing(200, first, score(401, first, 90), 1), standing(201, second, score(402, second, 95), 2)]),
+      ],
+    );
+
+    expect(played.resultState).toMatchObject({
+      status: 'ready',
+      entries: [
+        { playerId: 102, points: 2, placement: 1 },
+        { playerId: 101, points: 1, placement: 2 },
+      ],
+    });
+  });
+
+  it('keeps a warm-up at zero points when its scores are complete', () => {
+    const recalc = jest.fn();
+    const warmUp = warmUpRound([standing(300, first, score(400, first, 99, WARM_UP))]);
+    const played = match([entrant(1, first.id), entrant(2, second.id)], [warmUp, playedRound()]);
+
+    played.upsertScore(32, second, score(401, second, 90, WARM_UP), scoringSystems(recalc));
+
+    expect(recalc).not.toHaveBeenCalled();
+    expect(warmUp.standings.map((each) => each.points)).toEqual([0, 0]);
+  });
+
+  it('ranks a round that starts counting and zeroes one that stops', () => {
+    const recalc = jest.fn((standings: Standing[]) => standings.forEach((each, index) => (each.points = index + 1)));
+    const round = playedRound([standing(200, first, score(401, first, 90)), standing(201, second, score(402, second, 95))]);
+    const played = match([entrant(1, first.id), entrant(2, second.id)], [round]);
+
+    played.setRoundCounted(PLAYED_ROUND_ID, false, scoringSystems(recalc));
+    expect(round.standings.map((each) => each.points)).toEqual([0, 0]);
+
+    played.setRoundCounted(PLAYED_ROUND_ID, true, scoringSystems(recalc));
+    expect(round.standings.map((each) => each.points)).toEqual([1, 2]);
+  });
+
+  it('settles an automatic attempt on creation with the values it computed', () => {
+    const tied = match(
+      [seeded(1, first.id, 4), seeded(2, second.id, 2)],
+      [handScoredRound([standing(200, first, undefined, 1), standing(201, second, undefined, 1)])],
+      null,
+      [advancementRule(1, 30), advancementRule(2, 40)],
+    );
+
+    const tiebreak = tied.addTiebreak({ song: null, algorithm: 'DivisionSeed' }, [first, second]);
+
+    expect(tiebreak.kind).toBe('automatic');
+    expect(tiebreak.standings.map((each) => each.value)).toEqual([-4, -2]);
+    expect(tied.resultState.status).toBe('ready');
+    expect(tied.resultState.entries.map((entry) => entry.playerId)).toEqual([102, 101]);
+  });
+
+  it('separates a tie no rule distinguishes by seed when the averages cannot', () => {
+    const tied = match(
+      [seeded(1, first.id, 3), seeded(2, second.id, 1)],
+      [handScoredRound([standing(200, first, undefined, 1), standing(201, second, undefined, 1)])],
+    );
+
+    expect(tied.resultState.entries).toEqual([
+      { playerId: 102, points: 1, placement: 1 },
+      { playerId: 101, points: 1, placement: 2 },
+    ]);
   });
 });

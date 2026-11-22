@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, FindOptionsRelations, Repository } from 'typeorm';
-import { Match, Phase, PhaseGroup, PhaseGroupEntrant } from '@tournament-hub/persistence';
+import { AdvancementRule, Match, Phase, PhaseGroup, PhaseGroupEntrant, Tiebreak } from '@tournament-hub/persistence';
 
 import { PhaseGroupAggregate } from '@tournament/structure/phase-group/phase-group.aggregate';
 
@@ -9,6 +9,7 @@ const PHASE_GROUP_GRAPH: FindOptionsRelations<PhaseGroup> = {
     phase: { division: { tournament: true } },
     entrants: { entrant: true, sourceAdvancementRule: true },
     matches: { entrants: { participants: { player: true } }, matchResult: true },
+    tiebreaks: { standings: { player: true } },
 };
 
 @Injectable()
@@ -22,12 +23,19 @@ export class PhaseGroupStore {
         private readonly phases: Repository<Phase>,
         @InjectRepository(Match)
         private readonly matches: Repository<Match>,
+        @InjectRepository(AdvancementRule)
+        private readonly advancementRules: Repository<AdvancementRule>,
     ) {}
 
     async load(id: number): Promise<PhaseGroupAggregate | null> {
         const phaseGroup = await this.phaseGroups.findOne({ where: { id }, relations: PHASE_GROUP_GRAPH });
+        if (!phaseGroup) {
+            return null;
+        }
 
-        return phaseGroup ? PhaseGroupAggregate.of(phaseGroup) : null;
+        const rules = await this.advancementRules.find({ where: { sourceKind: 'phase_group', sourceId: id } });
+
+        return PhaseGroupAggregate.of(phaseGroup, rules);
     }
 
     async loadOrFail(id: number): Promise<PhaseGroupAggregate> {
@@ -64,7 +72,8 @@ export class PhaseGroupStore {
         const removals = phaseGroup.removals;
 
         await this.dataSource.transaction(async (manager) => {
-            if (removals.length > 0) await manager.delete(PhaseGroupEntrant, removals);
+            if (removals.seatIds.length > 0) await manager.delete(PhaseGroupEntrant, removals.seatIds);
+            if (removals.tiebreakIds.length > 0) await manager.delete(Tiebreak, removals.tiebreakIds);
             await manager.save(PhaseGroup, phaseGroup.entity);
         });
 

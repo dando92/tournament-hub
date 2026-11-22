@@ -6,8 +6,8 @@ import {
     Entrant,
     Match,
     MatchResult,
-    MatchTiebreak,
-    MatchTiebreakStanding,
+    Tiebreak,
+    TiebreakStanding,
     PhaseGroup,
     Player,
     Round,
@@ -59,10 +59,10 @@ export class MatchStore {
         private readonly scores: Repository<Score>,
         @InjectRepository(Standing)
         private readonly standings: Repository<Standing>,
-        @InjectRepository(MatchTiebreak)
-        private readonly tiebreaks: Repository<MatchTiebreak>,
-        @InjectRepository(MatchTiebreakStanding)
-        private readonly tiebreakStandings: Repository<MatchTiebreakStanding>,
+        @InjectRepository(Tiebreak)
+        private readonly tiebreaks: Repository<Tiebreak>,
+        @InjectRepository(TiebreakStanding)
+        private readonly tiebreakStandings: Repository<TiebreakStanding>,
         @InjectRepository(AdvancementRule)
         private readonly advancementRules: Repository<AdvancementRule>,
     ) {}
@@ -231,7 +231,7 @@ export class MatchStore {
         try {
             await this.dataSource.transaction(async (manager) => {
                 if (removals.standingIds.length > 0) await manager.delete(Standing, removals.standingIds);
-                if (removals.tiebreakIds.length > 0) await manager.delete(MatchTiebreak, removals.tiebreakIds);
+                if (removals.tiebreakIds.length > 0) await manager.delete(Tiebreak, removals.tiebreakIds);
                 if (removals.roundIds.length > 0) await manager.delete(Round, removals.roundIds);
 
                 const unsavedScores = this.unsavedScoresOf(match);

@@ -23,6 +23,13 @@ const SCHEDULE_IDS_OF_MATCHES = `
     WHERE   entry."matchId" = ANY($1::int[])
 `;
 
+const SCHEDULE_IDS_FED_BY_PHASE_GROUP = `
+    SELECT DISTINCT entry."scheduleId" AS "scheduleId"
+    FROM    "advancement_rule" ar
+    JOIN    "schedule_entry" entry ON entry."matchId" = ar."targetId"
+    WHERE   ar."sourceKind" = 'phase_group' AND ar."sourceId" = $1 AND ar."targetKind" = 'match'
+`;
+
 const OPERATIONAL_SCHEDULE_IDS_OF_TOURNAMENT = `
     SELECT  s."id" AS "id"
     FROM    "schedule" s
@@ -187,6 +194,13 @@ export class ScheduleRunner {
             return;
         }
         const rows: Array<{ scheduleId: number }> = await this.dataSource.query(SCHEDULE_IDS_OF_MATCHES, [matchIds]);
+        for (const { scheduleId } of rows) {
+            await this.recalculate(scheduleId);
+        }
+    }
+
+    async recalculateForPhaseGroup(phaseGroupId: number): Promise<void> {
+        const rows: Array<{ scheduleId: number }> = await this.dataSource.query(SCHEDULE_IDS_FED_BY_PHASE_GROUP, [phaseGroupId]);
         for (const { scheduleId } of rows) {
             await this.recalculate(scheduleId);
         }

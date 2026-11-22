@@ -18,11 +18,17 @@ export function handScoredRoundOf(match: Match): Round | null {
   return match.rounds.find((round) => round.song === null) ?? null;
 }
 
+// A warm-up is recorded but never required, so only counted rounds settle a match.
+export function countedRoundsOf(match: Match): Round[] {
+  return match.rounds.filter((round) => round.counted !== false);
+}
+
 export function hasAllStandings(match: Match): boolean {
   const players = entrantPlayers(match.entrants);
-  if (players.length === 0 || match.rounds.length === 0) return false;
+  const counted = countedRoundsOf(match);
+  if (players.length === 0 || counted.length === 0) return false;
 
-  return match.rounds.every((round) => isRoundSettled(round, players));
+  return counted.every((round) => isRoundSettled(round, players));
 }
 
 export type MatchProgress = "empty" | "started" | "tiebreakRequired" | "tiebreakInProgress" | "readyToCommit" | "completed";
@@ -77,10 +83,11 @@ export function getCommitBlocker(match: Match): string | null {
   const players = entrantPlayers(match.entrants);
   if (players.length === 0) return "No players yet";
   if (match.rounds.length === 0) return "No songs yet";
+  if (countedRoundsOf(match).length === 0) return "Only warm-ups so far";
 
   if (handScoredRoundOf(match)) return "No points assigned";
 
-  const missing = match.rounds.reduce(
+  const missing = countedRoundsOf(match).reduce(
     (count, round) =>
       count +
       players.filter((player) => !(round.standings ?? []).some((standing) => standing.player.id === player.id))

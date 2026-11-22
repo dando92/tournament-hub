@@ -35,7 +35,7 @@ type MatchBody = {
     sequence: number;
     invalidated: boolean;
     song: { id: number; title: string } | null;
-    standings: Array<{ player: { id: number }; manualPoints: number | null; score: { percentage: number } | null }>;
+    standings: Array<{ player: { id: number }; value: number | null; score: { percentage: number } | null }>;
   }>;
   resultState: {
     status: 'incomplete' | 'tiebreak_required' | 'ready' | 'completed';

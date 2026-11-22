@@ -24,8 +24,8 @@ export const TABLES: Array<{ table: string; columns: string[] }> = [
     { table: 'round', columns: ['id', 'matchId', 'songId'] },
     { table: 'score', columns: ['id', 'percentage', 'isFailed', 'source', 'songId', 'playerId'] },
     { table: 'standing', columns: ['id', 'points', 'scoreId', 'roundId', 'playerId'] },
-    { table: 'match_tiebreak', columns: ['id', 'sequence', 'invalidated', 'matchId', 'songId'] },
-    { table: 'match_tiebreak_standing', columns: ['id', 'tiebreakId', 'playerId', 'scoreId', 'manualPoints'] },
+    { table: 'tiebreak', columns: ['id', 'sequence', 'invalidated', 'kind', 'matchId', 'songId'] },
+    { table: 'tiebreak_standing', columns: ['id', 'tiebreakId', 'playerId', 'scoreId', 'value'] },
     { table: 'advancement_rule', columns: ['id', 'sourceKind', 'sourceId', 'sourcePlacement', 'targetKind', 'targetId', 'targetSlot'] },
     {
         table: 'schedule',
@@ -585,11 +585,11 @@ export class DatasetBuilder {
     private writeOpenTiebreak(matchId: number, seats: EntrantSeat[], songs: number[], rounds: PlannedRound[]): void {
         const used = new Set(rounds.map((round) => round.songId));
         const songId = songs.find((candidate) => !used.has(candidate)) ?? songs[0];
-        const tiebreakId = this.ids.match_tiebreak();
-        this.rows.match_tiebreak.push([tiebreakId, 1, false, matchId, songId]);
+        const tiebreakId = this.ids.tiebreak();
+        this.rows.tiebreak.push([tiebreakId, 1, false, 'song', matchId, songId]);
 
         for (const seat of seats) {
-            this.rows.match_tiebreak_standing.push([this.ids.match_tiebreak_standing(), tiebreakId, seat.playerId, null, null]);
+            this.rows.tiebreak_standing.push([this.ids.tiebreak_standing(), tiebreakId, seat.playerId, null, null]);
         }
     }
 

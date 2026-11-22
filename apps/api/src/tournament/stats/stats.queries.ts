@@ -4,7 +4,7 @@ import { DataSource } from 'typeorm';
 import { DivisionPlacementsDto, PlayerStatsRowDto, SongStatsRowDto } from '@tournament-hub/contracts';
 import type { AdvancementCompetitionKind, EntrantStatus, MatchResultEntryDto } from '@tournament-hub/contracts';
 
-import { poolTotals } from '@tournament/structure/phase-group/pool-totals';
+import { resolvePlacements } from '@tournament/competition/placement/placement.resolver';
 import { DivisionPlacementInput, PlacementCompetition, PlacementEntrant, resolveDivisionPlacements } from '@tournament/stats/division-placements.resolver';
 
 const DIVISIONS_OF_TOURNAMENT = `
@@ -30,9 +30,25 @@ const MATCHES_OF_DIVISIONS = `
 `;
 
 const POOLS_OF_DIVISIONS = `
-    SELECT      ph."divisionId" AS "divisionId", pg."id" AS "phaseGroupId", pg."name" AS "name"
+    SELECT      ph."divisionId" AS "divisionId", pg."id" AS "phaseGroupId", pg."name" AS "name", pg."result" AS "result",
+                COALESCE(attempts."json", '[]'::json) AS "tiebreaks"
     FROM        "phase_group" pg
     JOIN        "phase" ph ON ph."id" = pg."phaseId"
+    LEFT JOIN LATERAL (
+        SELECT  json_agg(json_build_object(
+                    'id', t."id",
+                    'sequence', t."sequence",
+                    'invalidated', t."invalidated",
+                    'kind', t."kind",
+                    'entries', (
+                        SELECT  COALESCE(json_agg(json_build_object('playerId', ts."playerId", 'value', ts."value")), '[]'::json)
+                        FROM    "tiebreak_standing" ts
+                        WHERE   ts."tiebreakId" = t."id"
+                    )
+                )) AS "json"
+        FROM    "tiebreak" t
+        WHERE   t."phaseGroupId" = pg."id"
+    ) attempts ON TRUE
     WHERE       ph."divisionId" = ANY($1)
     ORDER BY    pg."id"
 `;
@@ -55,14 +71,14 @@ const POOL_SEATS_OF_DIVISIONS = `
 `;
 
 const ADVANCEMENT_RULES_OF_DIVISIONS = `
-    SELECT      ph."divisionId" AS "divisionId", ar."sourceKind", ar."sourceId", ar."targetKind", ar."targetId"
+    SELECT      ph."divisionId" AS "divisionId", ar."sourceKind", ar."sourceId", ar."sourcePlacement", ar."targetKind", ar."targetId", ar."targetSlot"
     FROM        "advancement_rule" ar
     JOIN        "match" m ON ar."sourceKind" = 'match' AND m."id" = ar."sourceId"
     JOIN        "phase_group" pg ON pg."id" = m."phaseGroupId"
     JOIN        "phase" ph ON ph."id" = pg."phaseId"
     WHERE       ph."divisionId" = ANY($1)
     UNION ALL
-    SELECT      ph."divisionId" AS "divisionId", ar."sourceKind", ar."sourceId", ar."targetKind", ar."targetId"
+    SELECT      ph."divisionId" AS "divisionId", ar."sourceKind", ar."sourceId", ar."sourcePlacement", ar."targetKind", ar."targetId", ar."targetSlot"
     FROM        "advancement_rule" ar
     JOIN        "phase_group" pg ON ar."sourceKind" = 'phase_group' AND pg."id" = ar."sourceId"
     JOIN        "phase" ph ON ph."id" = pg."phaseId"
@@ -90,7 +106,7 @@ const ENTRANT_TOTALS_OF_DIVISIONS = `
     JOIN        "entrant_participants_participant" ep ON ep."entrantId" = e."id"
     JOIN        "participant" p ON p."id" = ep."participantId"
     JOIN        "standing" st ON st."playerId" = p."playerId"
-    JOIN        "round" r ON r."id" = st."roundId"
+    JOIN        "round" r ON r."id" = st."roundId" AND r."counted"
     JOIN        "match" m ON m."id" = r."matchId"
     JOIN        "phase_group" pg ON pg."id" = m."phaseGroupId"
     JOIN        "phase" ph ON ph."id" = pg."phaseId"
@@ -118,7 +134,7 @@ const SONGS_OF_TOURNAMENT = `
                 COUNT(sc."id") FILTER (WHERE NOT sc."isFailed" AND sc."percentage" >= 80 AND sc."percentage" < 89)::int  AS "a",
                 COUNT(sc."id") FILTER (WHERE NOT sc."isFailed" AND sc."percentage" < 80)::int                AS "b"
     FROM        "song" s
-    JOIN        "round" r ON r."songId" = s."id"
+    JOIN        "round" r ON r."songId" = s."id" AND r."counted"
     JOIN        "match" m ON m."id" = r."matchId"
     JOIN        "phase_group" pg ON pg."id" = m."phaseGroupId"
     JOIN        "phase" ph ON ph."id" = pg."phaseId"
@@ -147,7 +163,7 @@ const PLAYERS_OF_TOURNAMENT = `
                 COUNT(sc."id") FILTER (WHERE NOT sc."isFailed" AND sc."percentage" >= 80 AND sc."percentage" < 89)::int  AS "a",
                 COUNT(sc."id") FILTER (WHERE NOT sc."isFailed" AND sc."percentage" < 80)::int                AS "b"
     FROM        "standing" st
-    JOIN        "round" r ON r."id" = st."roundId"
+    JOIN        "round" r ON r."id" = st."roundId" AND r."counted"
     JOIN        "match" m ON m."id" = r."matchId"
     JOIN        "phase_group" pg ON pg."id" = m."phaseGroupId"
     JOIN        "phase" ph ON ph."id" = pg."phaseId"
@@ -180,7 +196,7 @@ const BEST_RUNS_OF_TOURNAMENT = `
     FROM        "standing" st
     JOIN        "score" sc ON sc."id" = st."scoreId" AND NOT sc."isFailed"
     JOIN        "song" s ON s."id" = sc."songId"
-    JOIN        "round" r ON r."id" = st."roundId"
+    JOIN        "round" r ON r."id" = st."roundId" AND r."counted"
     JOIN        "match" m ON m."id" = r."matchId"
     JOIN        "phase_group" pg ON pg."id" = m."phaseGroupId"
     JOIN        "phase" ph ON ph."id" = pg."phaseId"
@@ -192,10 +208,19 @@ const BEST_RUNS_OF_TOURNAMENT = `
 type DivisionRow = { divisionId: number; divisionName: string };
 type GradeMixRow = { quad: number; star: number; s: number; a: number; b: number; failed: number };
 type MatchRow = { divisionId: number; matchId: number; name: string; phaseGroupId: number; decided: boolean; playerPoints: MatchResultEntryDto[] | null };
-type PoolRow = { divisionId: number; phaseGroupId: number; name: string };
+type PoolAttemptRow = { id: number; sequence: number; invalidated: boolean; kind: string; entries: Array<{ playerId: number; value: string | number | null }> };
+type PoolRow = { divisionId: number; phaseGroupId: number; name: string; result: MatchResultEntryDto[] | null; tiebreaks: PoolAttemptRow[] };
 type MatchEntrantRow = { divisionId: number; matchId: number; entrantId: number };
 type PoolSeatRow = { divisionId: number; phaseGroupId: number; entrantId: number };
-type RuleRow = { divisionId: number; sourceKind: AdvancementCompetitionKind; sourceId: number; targetKind: AdvancementCompetitionKind; targetId: number };
+type RuleRow = {
+    divisionId: number;
+    sourceKind: AdvancementCompetitionKind;
+    sourceId: number;
+    sourcePlacement: number;
+    targetKind: AdvancementCompetitionKind;
+    targetId: number;
+    targetSlot: number;
+};
 type EntrantRow = {
     entrantId: number;
     divisionId: number;
@@ -372,29 +397,19 @@ function assembleDivision(division: DivisionRow, totals: Map<number, TotalsRow>,
             .filter((entry): entry is { entrantId: number; placement: number } => entry.entrantId !== undefined),
     }));
 
-    const pointsOfMatch = new Map(
-        rows.matches.map((row) => [
-            row.matchId,
-            new Map((row.playerPoints ?? []).map((entry) => [entrantByPlayer.get(entry.playerId) ?? -1, entry.points])),
-        ]),
-    );
+    const playerOfEntrant = new Map([...entrantByPlayer].map(([playerId, entrantId]) => [entrantId, playerId]));
+    const seedOfPlayer = new Map(entrantRows.filter((row) => row.playerId !== null).map((row) => [row.playerId, row.seedNum]));
 
     const poolCompetitions: PlacementCompetition[] = rows.pools.map((pool) => {
-        const own = matchCompetitions.filter((match) => match.phaseGroupId === pool.phaseGroupId);
+        const own = rows.matches.filter((match) => match.phaseGroupId === pool.phaseGroupId);
         const seated = rows.poolSeats.filter((seat) => seat.phaseGroupId === pool.phaseGroupId).map((seat) => seat.entrantId);
-        const totalsOfPool = poolTotals(
-            own.map((match) => match.entrantIds.map((entrantId) => ({ entrantId, points: pointsOfMatch.get(match.id)?.get(entrantId) ?? 0 }))),
-        );
+        const decided = own.length > 0 && own.every((match) => match.decided);
+        const entrantIds = [...new Set([...own.flatMap((match) => entrantsOfMatch.get(match.matchId) ?? []), ...seated])];
+        const placements = (pool.result ?? (decided ? livePoolResult(pool, own, entrantsOfMatch, playerOfEntrant, seedOfPlayer, rows.rules) : []))
+            .map((entry) => ({ entrantId: entrantByPlayer.get(entry.playerId), placement: entry.placement }))
+            .filter((entry): entry is { entrantId: number; placement: number } => entry.entrantId !== undefined);
 
-        return {
-            kind: 'phase_group',
-            id: pool.phaseGroupId,
-            name: pool.name,
-            phaseGroupId: null,
-            decided: own.length > 0 && own.every((match) => match.decided),
-            entrantIds: [...new Set([...own.flatMap((match) => match.entrantIds), ...seated])],
-            placements: sharePlacementsOnEqualPoints(totalsOfPool),
-        };
+        return { kind: 'phase_group', id: pool.phaseGroupId, name: pool.name, phaseGroupId: null, decided, entrantIds, placements };
     });
 
     const played = new Set(rows.matchEntrants.map((row) => row.entrantId));
@@ -431,20 +446,35 @@ function assembleDivision(division: DivisionRow, totals: Map<number, TotalsRow>,
     };
 }
 
-function sharePlacementsOnEqualPoints(totals: Array<{ entrantId: number; points: number }>): Array<{ entrantId: number; placement: number }> {
-    const placements: Array<{ entrantId: number; placement: number }> = [];
-    let index = 0;
-
-    while (index < totals.length) {
-        let end = index + 1;
-        while (end < totals.length && totals[end].points === totals[index].points) {
-            end += 1;
+// A pool still running has no frozen result; it is resolved the way the pool
+// itself will resolve it, so a tie that blocks advancement stays a shared place.
+function livePoolResult(
+    pool: PoolRow,
+    matches: MatchRow[],
+    entrantsOfMatch: Map<number, number[]>,
+    playerOfEntrant: Map<number, number>,
+    seedOfPlayer: Map<number, number | null>,
+    rules: RuleRow[],
+): MatchResultEntryDto[] {
+    const totals = new Map<number, number>();
+    for (const match of matches) {
+        const points = new Map((match.playerPoints ?? []).map((entry) => [entry.playerId, entry.points]));
+        for (const entrantId of entrantsOfMatch.get(match.matchId) ?? []) {
+            const playerId = playerOfEntrant.get(entrantId);
+            if (playerId !== undefined) {
+                totals.set(playerId, (totals.get(playerId) ?? 0) + (points.get(playerId) ?? 0));
+            }
         }
-        for (const total of totals.slice(index, end)) {
-            placements.push({ entrantId: total.entrantId, placement: index + 1 });
-        }
-        index = end;
     }
 
-    return placements;
+    const attempts = pool.tiebreaks.map((attempt) => ({
+        id: attempt.id,
+        sequence: attempt.sequence,
+        invalidated: attempt.invalidated,
+        complete: attempt.entries.length >= 2 && (attempt.kind === 'automatic' || attempt.entries.some((entry) => Number(entry.value ?? 0) > 0)),
+        entries: attempt.entries.map((entry) => ({ playerId: entry.playerId, value: entry.value === null ? null : Number(entry.value), isFailed: null })),
+    }));
+    const outgoing = rules.filter((rule) => rule.sourceKind === 'phase_group' && rule.sourceId === pool.phaseGroupId);
+
+    return resolvePlacements([...totals].map(([playerId, points]) => ({ playerId, points, seed: seedOfPlayer.get(playerId) ?? null })), attempts, outgoing).entries;
 }

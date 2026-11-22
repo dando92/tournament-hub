@@ -1,4 +1,5 @@
 import {
+  Column,
   Entity,
   Index,
   PrimaryGeneratedColumn,
@@ -18,6 +19,9 @@ import { Song } from './song.entity'
 export class Round {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Column({ default: true })
+  counted: boolean;
 
   @OneToMany(() => Standing, (standing) => standing.round, { cascade: true })
   standings: Standing[]

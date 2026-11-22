@@ -12,10 +12,10 @@ import {
     MatchResultEntryDto,
     MatchResultStateDto,
     MatchRoundDto,
-    MatchTiebreakDto,
+    TiebreakDto,
     PlayerRefDto,
 } from '@tournament-hub/contracts';
-import { resolvePlacements } from '@match/placement.resolver';
+import { placementStatus, resolvePlacements } from '@tournament/competition/placement/placement.resolver';
 
 type MatchScope = 'match' | 'ids' | 'phaseGroup' | 'division' | 'tournament';
 
@@ -51,7 +51,7 @@ type MatchRow = {
     matchResultPlayerPoints: MatchResultEntryDto[] | null;
     entrants: EntrantDto[];
     rounds: MatchRoundDto[];
-    tiebreaks: MatchTiebreakDto[];
+    tiebreaks: TiebreakDto[];
 };
 
 const matchesInScope = (predicate: string): string => `
@@ -77,6 +77,7 @@ const matchesInScope = (predicate: string): string => `
                         'name', e."name",
                         'type', e."type",
                         'status', e."status",
+                        'seedNum', e."seedNum",
                         'participants', COALESCE(participants."json", '[]'::json)
                     ) ORDER BY e."id"
                 ) AS "json"
@@ -102,6 +103,7 @@ const matchesInScope = (predicate: string): string => `
         SELECT  json_agg(
                     json_build_object(
                         'id', r."id",
+                        'counted', r."counted",
                         'song', CASE
                             WHEN so."id" IS NULL THEN NULL
                             ELSE json_build_object('id', so."id", 'title', so."title")
@@ -140,6 +142,8 @@ const matchesInScope = (predicate: string): string => `
                         'id', mt."id",
                         'sequence', mt."sequence",
                         'invalidated', mt."invalidated",
+                        'kind', mt."kind",
+                        'algorithm', mt."algorithm",
                         'song', CASE
                             WHEN ts."id" IS NULL THEN NULL
                             ELSE json_build_object('id', ts."id", 'title', ts."title")
@@ -147,13 +151,13 @@ const matchesInScope = (predicate: string): string => `
                         'standings', COALESCE(tiebreak_standings."json", '[]'::json)
                     ) ORDER BY mt."sequence", mt."id"
                 ) AS "json"
-        FROM        "match_tiebreak" mt
+        FROM        "tiebreak" mt
         LEFT JOIN   "song" ts ON ts."id" = mt."songId"
         LEFT JOIN LATERAL (
             SELECT  json_agg(
                         json_build_object(
                             'id', mts."id",
-                            'manualPoints', mts."manualPoints",
+                            'value', mts."value",
                             'player', json_build_object('id', tp."id", 'playerName', tp."playerName"),
                             'score', CASE
                                 WHEN tsc."id" IS NULL THEN NULL
@@ -165,7 +169,7 @@ const matchesInScope = (predicate: string): string => `
                             END
                         ) ORDER BY mts."id"
                     ) AS "json"
-            FROM        "match_tiebreak_standing" mts
+            FROM        "tiebreak_standing" mts
             JOIN        "player" tp ON tp."id" = mts."playerId"
             LEFT JOIN   "score" tsc ON tsc."id" = mts."scoreId"
             WHERE       mts."tiebreakId" = mt."id"
@@ -202,18 +206,19 @@ type MatchSummaryRow = {
 const TIEBREAK_IN_PROGRESS = `
     EXISTS (
         SELECT  1
-        FROM    "match_tiebreak" mt
+        FROM    "tiebreak" mt
         WHERE   mt."matchId" = m."id"
             AND mt."invalidated" = FALSE
             AND NOT (
-                (SELECT count(*) FROM "match_tiebreak_standing" s WHERE s."tiebreakId" = mt."id") >= 2
-                AND CASE
-                    WHEN mt."songId" IS NULL THEN EXISTS (
-                        SELECT 1 FROM "match_tiebreak_standing" s
-                        WHERE s."tiebreakId" = mt."id" AND COALESCE(s."manualPoints", 0) > 0
+                (SELECT count(*) FROM "tiebreak_standing" s WHERE s."tiebreakId" = mt."id") >= 2
+                AND CASE mt."kind"
+                    WHEN 'automatic' THEN TRUE
+                    WHEN 'manual' THEN EXISTS (
+                        SELECT 1 FROM "tiebreak_standing" s
+                        WHERE s."tiebreakId" = mt."id" AND COALESCE(s."value", 0) > 0
                     )
                     ELSE NOT EXISTS (
-                        SELECT 1 FROM "match_tiebreak_standing" s
+                        SELECT 1 FROM "tiebreak_standing" s
                         WHERE s."tiebreakId" = mt."id" AND s."scoreId" IS NULL
                     )
                 END
@@ -370,12 +375,12 @@ const LIVE_TARGETS_FOR_SONG = `
                 'tiebreak'::varchar AS "targetKind",
                 mt."id" AS "targetId",
                 0 AS priority
-        FROM        "match_tiebreak" mt
+        FROM        "tiebreak" mt
         JOIN        "match" m        ON m."id" = mt."matchId" AND m."active" = TRUE
         JOIN        "phase_group" pg ON pg."id" = m."phaseGroupId"
         JOIN        "phase" ph       ON ph."id" = pg."phaseId"
         JOIN        "division" d     ON d."id" = ph."divisionId"
-        JOIN        "match_tiebreak_standing" mts ON mts."tiebreakId" = mt."id"
+        JOIN        "tiebreak_standing" mts ON mts."tiebreakId" = mt."id"
         WHERE       d."tournamentId" = $1
             AND     mt."songId" = $2
             AND     mt."invalidated" = FALSE
@@ -391,52 +396,64 @@ const MATCH_EXISTS = `
     WHERE   m."id" = $1
 `;
 
+// Mirrors MatchAggregate.resultState over the projected rows; both must agree.
 function projectedResultState(row: MatchRow, rules: AdvancementRuleDto[]): MatchResultStateDto {
     if (row.matchResultId !== null) {
         return { status: 'completed', entries: row.matchResultPlayerPoints ?? [], ambiguousTies: [] };
     }
 
-    const playerIds = row.entrants
+    const players = row.entrants
         .filter((entrant) => entrant.type === 'player')
-        .map((entrant) => entrant.participants?.[0]?.player?.id)
-        .filter((playerId): playerId is number => Boolean(playerId));
-    if (playerIds.length === 0 || row.rounds.length === 0) {
+        .map((entrant) => ({ playerId: entrant.participants?.[0]?.player?.id, seed: entrant.seedNum ?? null }))
+        .filter((player) => Boolean(player.playerId));
+    const counted = row.rounds.filter((round) => round.counted);
+    if (players.length === 0 || counted.length === 0) {
         return { status: 'incomplete', entries: [], ambiguousTies: [] };
     }
 
-    const settled = row.rounds.every((round) => round.song
-        ? playerIds.every((playerId) => round.standings.some((standing) => standing.player.id === playerId))
+    const settled = counted.every((round) => round.song
+        ? players.every(({ playerId }) => round.standings.some((standing) => standing.player.id === playerId))
         : round.standings.some((standing) => standing.points > 0));
     if (!settled) return { status: 'incomplete', entries: [], ambiguousTies: [] };
 
-    const points = playerIds.map((playerId) => ({
-        playerId,
-        points: row.rounds.reduce((total, round) =>
-            total + (round.standings.find((standing) => standing.player.id === playerId)?.points ?? 0), 0),
-    }));
+    const points = players.map(({ playerId, seed }) => {
+        const standings = counted.flatMap((round) => round.standings.filter((standing) => standing.player.id === playerId));
+        const percentages = standings.filter((standing) => standing.score && !standing.score.isFailed).map((standing) => Number(standing.score.percentage));
+
+        return {
+            playerId,
+            points: standings.reduce((total, standing) => total + standing.points, 0),
+            averagePercentage: percentages.length === 0 ? null : percentages.reduce((total, percentage) => total + percentage, 0) / percentages.length,
+            seed,
+        };
+    });
     const tiebreaks = row.tiebreaks.map((tiebreak) => ({
         id: tiebreak.id,
         sequence: tiebreak.sequence,
         invalidated: tiebreak.invalidated,
-        complete: tiebreak.standings.length >= 2 && (tiebreak.song
-            ? tiebreak.standings.every((standing) => Boolean(standing.score))
-            : tiebreak.standings.every((standing) => standing.manualPoints !== null)),
+        complete: isProjectedAttemptComplete(tiebreak),
         entries: tiebreak.standings.map((standing) => ({
             playerId: standing.player.id,
-            value: tiebreak.song ? Number(standing.score?.percentage ?? 0) : standing.manualPoints,
-            isFailed: tiebreak.song ? standing.score?.isFailed ?? null : null,
+            value: tiebreak.kind === 'song' ? Number(standing.score?.percentage ?? 0) : standing.value === null ? null : Number(standing.value),
+            isFailed: tiebreak.kind === 'song' ? standing.score?.isFailed ?? null : null,
         })),
     }));
-    const resolution = resolvePlacements(
-        points,
-        tiebreaks,
-        rules.filter((rule) => rule.sourceKind === 'match' && rule.sourceId === row.id),
-    );
+    const resolution = resolvePlacements(points, tiebreaks, rules.filter((rule) => rule.sourceKind === 'match' && rule.sourceId === row.id));
 
-    return {
-        status: resolution.ambiguousTies.length > 0 ? 'tiebreak_required' : 'ready',
-        ...resolution,
-    };
+    return { status: placementStatus(resolution), ...resolution };
+}
+
+function isProjectedAttemptComplete(tiebreak: TiebreakDto): boolean {
+    if (tiebreak.standings.length < 2) {
+        return false;
+    }
+    if (tiebreak.kind === 'automatic') {
+        return true;
+    }
+
+    return tiebreak.kind === 'song'
+        ? tiebreak.standings.every((standing) => Boolean(standing.score))
+        : tiebreak.standings.some((standing) => Number(standing.value ?? 0) > 0);
 }
 
 function toSummary(row: MatchSummaryRow, incomingRules: AdvancementRuleDto[]): MatchSummaryDto {
@@ -536,7 +553,10 @@ export class MatchQueries {
             state: row.state,
             entrants: row.entrants,
             rounds: row.rounds,
-            tiebreaks: row.tiebreaks,
+            tiebreaks: row.tiebreaks.map((tiebreak) => ({
+                ...tiebreak,
+                standings: tiebreak.standings.map((standing) => ({ ...standing, value: standing.value === null ? null : Number(standing.value) })),
+            })),
             advancementRules: matchRules,
             resultState: projectedResultState(row, matchRules),
             matchResult: row.matchResultId === null

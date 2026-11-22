@@ -32,6 +32,8 @@ export type PlanNode = {
     entrantLocalIds?: string[];
     entrantRowIds?: number[];
     songIds?: number[];
+    // Songs among songIds that are warm-ups: recorded, but not counted.
+    warmUpSongIds?: number[];
     participantLocalIds?: string[];
     seedNum?: number | null;
     entrantType?: EntrantType | null;

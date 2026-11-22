@@ -1,5 +1,5 @@
 import type { ScoringSystemType } from '@tournament-hub/scoring';
-import type { AdvancementCompetitionKind, EntrantType, MatchState } from './vocabulary';
+import type { AdvancementCompetitionKind, EntrantType, MatchState, TiebreakAlgorithm, TiebreakKind } from './vocabulary';
 import type { EntrantDto, PlayerRefDto, ScoreDto, SongRefDto } from './projections';
 
 export type MatchStandingDto = {
@@ -11,6 +11,7 @@ export type MatchStandingDto = {
 
 export type MatchRoundDto = {
     id: number;
+    counted: boolean;
     song: SongRefDto | null;
     standings: MatchStandingDto[];
 };
@@ -21,19 +22,22 @@ export type MatchResultEntryDto = {
     placement: number;
 };
 
-export type MatchTiebreakStandingDto = {
+export type TiebreakStandingDto = {
     id: number;
     player: PlayerRefDto;
     score: ScoreDto | null;
-    manualPoints: number | null;
+    // A stated value for `manual`, the computed one for `automatic`; higher wins.
+    value: number | null;
 };
 
-export type MatchTiebreakDto = {
+export type TiebreakDto = {
     id: number;
     sequence: number;
     invalidated: boolean;
+    kind: TiebreakKind;
+    algorithm: TiebreakAlgorithm | null;
     song: SongRefDto | null;
-    standings: MatchTiebreakStandingDto[];
+    standings: TiebreakStandingDto[];
 };
 
 export type MatchPlacementTieDto = {
@@ -75,7 +79,7 @@ export type MatchDto = {
     state: MatchState;
     entrants: EntrantDto[];
     rounds: MatchRoundDto[];
-    tiebreaks: MatchTiebreakDto[];
+    tiebreaks: TiebreakDto[];
     advancementRules: AdvancementRuleDto[];
     resultState: MatchResultStateDto;
     matchResult?: MatchResultDto | null;

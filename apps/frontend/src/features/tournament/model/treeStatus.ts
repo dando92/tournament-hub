@@ -12,6 +12,7 @@ export function rollUpStatus(children: Status[]): Status {
 }
 
 export function poolStatus(phaseGroup: PhaseGroup): Status {
+  if (phaseGroup.state === "tiebreak_required") return "pending";
   if ((phaseGroup.pendingMatchCount ?? 0) > 0) return "pending";
   if (phaseGroup.state === "completed" && phaseGroup.matchCount > 0) return "done";
   if ((phaseGroup.progressedMatchCount ?? 0) > 0) return "running";

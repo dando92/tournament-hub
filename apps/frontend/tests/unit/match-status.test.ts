@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getMatchCommitState, getMatchProgress, getMatchProgressLabel } from "../../src/features/match/model/matchStatus.ts";
+import { getCommitBlocker, getMatchCommitState, getMatchProgress, getMatchProgressLabel, hasAllStandings } from "../../src/features/match/model/matchStatus.ts";
 import type { Match } from "../../src/features/match/model/types.ts";
 
 const TIE = { playerIds: [101, 102], fromPlacement: 1, toPlacement: 2 };
@@ -15,7 +15,7 @@ function match(status: Match["resultState"]["status"], tiebreaks: Match["tiebrea
     scoringSystem: "PlacementPointsWithFailZero",
     active: false,
     entrants: [],
-    rounds: [{ id: 1, song: null, standings: [] }],
+    rounds: [{ id: 1, counted: true, song: null, standings: [] }],
     tiebreaks,
     advancementRules: [],
     resultState: { status, entries: [], ambiguousTies: status === "tiebreak_required" ? [TIE] : [] },
@@ -29,12 +29,14 @@ function handScoredAttempt(points: Array<number | null>): Match["tiebreaks"] {
     id: 50,
     sequence: 1,
     invalidated: false,
+    kind: "manual",
+    algorithm: null,
     song: null,
     standings: TIE.playerIds.map((playerId, index) => ({
       id: 500 + index,
       player: { id: playerId, playerName: `Player ${playerId}` },
       score: null,
-      manualPoints: points[index],
+      value: points[index],
     })),
   }];
 }
@@ -69,4 +71,19 @@ test("offers a tiebreak again once the attempt on the table was invalidated", ()
 test("uses the server result state as the commit authority", () => {
   assert.equal(getMatchCommitState(match("ready")), "Pending");
   assert.equal(getMatchCommitState(match("incomplete")), "Disabled");
+});
+
+test("does not wait for the scores of a warm-up", () => {
+  const player = { id: 101, playerName: "Player 101" };
+  const played = {
+    ...match("ready"),
+    entrants: [{ id: 1, name: "Player 101", type: "player", status: "active", participants: [{ id: 1, roles: ["competitor"], status: "registered", player }] }],
+    rounds: [
+      { id: 1, counted: false, song: { id: 9, title: "Warm-up" }, standings: [] },
+      { id: 2, counted: true, song: { id: 10, title: "Counted" }, standings: [{ id: 1, points: 1, player, score: { id: 1, percentage: 90, isFailed: false } }] },
+    ],
+  } as unknown as Match;
+
+  assert.equal(hasAllStandings(played), true);
+  assert.equal(getCommitBlocker({ ...played, resultState: { status: "incomplete", entries: [], ambiguousTies: [] } }), "0 scores missing");
 });

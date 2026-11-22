@@ -72,7 +72,8 @@ import { ScheduleRunner } from './competition/schedule/schedule.runner';
 import { ScheduleBootstrap } from './competition/schedule/schedule.bootstrap';
 import { ScheduleMutationGuard } from './competition/schedule/schedule-mutation.guard';
 import { AdvancementRollbackGuard } from './structure/advancement/advancement-rollback.guard';
-import { TiebreakController } from './competition/match/tiebreak.controller';
+import { PoolTiebreakController, TiebreakController } from './competition/tiebreak/tiebreak.controller';
+import { TiebreakCommands } from './competition/tiebreak/tiebreak.commands';
 import { StatsQueries } from './stats/stats.queries';
 import { TournamentStatsController } from './stats/stats.controller';
 
@@ -86,6 +87,7 @@ import { TournamentStatsController } from './stats/stats.controller';
     ],
     providers: [
         MatchCommands,
+        TiebreakCommands,
         MatchQueries,
         MatchStore,
         AdvancementRunner,
@@ -154,6 +156,7 @@ import { TournamentStatsController } from './stats/stats.controller';
         ScoresController,
         RoundsController,
         TiebreakController,
+        PoolTiebreakController,
         BracketController,
         StructurePlanController,
         ScheduleController,

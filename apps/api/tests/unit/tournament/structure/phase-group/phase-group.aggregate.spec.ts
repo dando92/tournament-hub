@@ -124,7 +124,7 @@ describe('PhaseGroupAggregate.seat', () => {
     expect(aggregate.entity.entrants[0]).toBe(existing);
     expect(existing.slot).toBe(1);
     expect(existing.sourceAdvancementRule).toEqual({ id: 2 });
-    expect(aggregate.removals).toEqual([]);
+    expect(aggregate.removals.seatIds).toEqual([]);
   });
 
   it('releases the seat of somebody the new seating does not name', () => {
@@ -133,7 +133,7 @@ describe('PhaseGroupAggregate.seat', () => {
     aggregate.seat([entrant(11)]);
 
     expect(aggregate.entity.entrants.map((each) => each.entrant.id)).toEqual([11]);
-    expect(aggregate.removals).toEqual([912]);
+    expect(aggregate.removals.seatIds).toEqual([912]);
   });
 });
 
@@ -172,7 +172,7 @@ describe('PhaseGroupAggregate.release', () => {
     aggregate.release(11);
 
     expect(aggregate.entity.entrants.map((each) => each.entrant.id)).toEqual([12]);
-    expect(aggregate.removals).toEqual([911]);
+    expect(aggregate.removals.seatIds).toEqual([911]);
   });
 
   it('does nothing for somebody who has no seat here', () => {
@@ -181,7 +181,7 @@ describe('PhaseGroupAggregate.release', () => {
     aggregate.release(99);
 
     expect(aggregate.entity.entrants).toHaveLength(1);
-    expect(aggregate.removals).toEqual([]);
+    expect(aggregate.removals.seatIds).toEqual([]);
   });
 });
 
@@ -225,5 +225,79 @@ describe('PhaseGroupAggregate.placements', () => {
     });
 
     expect(aggregate.placements.map((each) => each.id)).toEqual([12, 11]);
+  });
+});
+
+describe('PhaseGroupAggregate result lifecycle', () => {
+  const players = [1, 2, 3].map((id) => ({ id, playerName: `P${id}` }) as Player);
+  const field = players.map((each, index) => ({ ...entrant(index + 1), seedNum: 3 - index, participants: [{ player: each }] }) as Entrant);
+
+  function committed(id: number, points: number[]): Match {
+    return {
+      id,
+      entrants: field,
+      matchResult: { playerPoints: points.map((earned, index) => ({ playerId: players[index].id, points: earned, placement: 0 })) } as MatchResult,
+    } as Match;
+  }
+
+  function rule(sourcePlacement: number, targetId: number) {
+    return { id: sourcePlacement, sourceKind: 'phase_group', sourceId: 7, sourcePlacement, targetKind: 'match', targetId, targetSlot: 1 } as never;
+  }
+
+  function running(matches: Match[]): PhaseGroupAggregate {
+    return PhaseGroupAggregate.of({ id: 7, name: 'A', state: 'active', phase: phase(), entrants: [], matches, tiebreaks: [] } as PhaseGroup, [rule(1, 50), rule(2, 60)]);
+  }
+
+  it('has no result until every match is committed', () => {
+    const waiting = running([committed(1, [3, 2, 1]), { id: 2, entrants: field, matchResult: null } as Match]);
+
+    expect(waiting.resultState.status).toBe('incomplete');
+    expect(waiting.resolve()).toBe(false);
+    expect(waiting.entity.state).toBe('active');
+  });
+
+  it('waits on a tie that changes who advances, and says so', () => {
+    const tied = running([committed(1, [3, 1, 2]), committed(2, [1, 3, 0])]);
+
+    expect(tied.resolve()).toBe(false);
+    expect(tied.entity.state).toBe('tiebreak_required');
+    expect(tied.resultState.ambiguousTies).toEqual([{ playerIds: [1, 2], fromPlacement: 1, toPlacement: 2 }]);
+  });
+
+  it('freezes the result an automatic seed attempt settles', () => {
+    const tied = running([committed(1, [3, 1, 2]), committed(2, [1, 3, 0])]);
+    tied.resolve();
+
+    tied.addTiebreak('DivisionSeed', [players[0], players[1]]);
+
+    expect(tied.resolve()).toBe(true);
+    expect(tied.entity.state).toBe('completed');
+    expect(tied.entity.result).toEqual([
+      { playerId: 2, points: 4, placement: 1 },
+      { playerId: 1, points: 4, placement: 2 },
+      { playerId: 3, points: 2, placement: 3 },
+    ]);
+    expect(tied.placements.map((each) => each.id)).toEqual([2, 1, 3]);
+  });
+
+  it('reads the frozen result rather than recomputing it', () => {
+    const frozen = running([committed(1, [9, 0, 0])]);
+    frozen.entity.result = [{ playerId: 3, points: 0, placement: 1 }];
+
+    expect(frozen.placements.map((each) => each.id)).toEqual([3]);
+  });
+
+  it('drops the frozen result and invalidates its attempts when reopened', () => {
+    const tied = running([committed(1, [3, 1, 2]), committed(2, [1, 3, 0])]);
+    tied.resolve();
+    const attempt = tied.addTiebreak('DivisionSeed', [players[0], players[1]]);
+    tied.resolve();
+
+    tied.reopen();
+
+    expect(tied.entity.result).toBeNull();
+    expect(tied.entity.state).toBe('active');
+    expect(attempt.invalidated).toBe(true);
+    expect(tied.resultState.status).toBe('tiebreak_required');
   });
 });

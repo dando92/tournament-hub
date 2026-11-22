@@ -5,6 +5,7 @@ import { Match } from "@/features/match/model/types";
 import { matchPointsOf } from "@/features/match/model/matchPoints";
 import { useStandingOrder } from "@/features/match/model/useStandingOrder";
 import { displaySongTitle } from "@/features/song/model/songTitle";
+import { formatAutomaticValue, tiebreakLabel } from "@/features/match/model/tiebreaks";
 import BaseModal from "@/shared/components/ui/BaseModal";
 import OverflowMarquee from "@/shared/components/ui/OverflowMarquee";
 import { btnPrimary, btnSecondary } from "@/styles/buttonStyles";
@@ -39,12 +40,16 @@ export default function MobileMatchTable(props: Props) {
   const roster = useMemo(() => entrantPlayers(match.entrants), [match.entrants]);
   const players = useStandingOrder(match, roster);
   const metrics: Metric[] = [
-    ...match.rounds.map((round, index): Metric => ({ kind: "round", id: round.id, label: round.song ? displaySongTitle(round.song.title) : `By hand ${index + 1}` })),
+    ...match.rounds.map((round, index): Metric => ({
+      kind: "round",
+      id: round.id,
+      label: round.song ? `${round.counted === false ? "Warm-up · " : ""}${displaySongTitle(round.song.title)}` : `By hand ${index + 1}`,
+    })),
     { kind: "points", id: 0, label: "Points" },
     ...match.tiebreaks.map((tiebreak): Metric => ({
       kind: "tiebreak",
       id: tiebreak.id,
-      label: `TB ${tiebreak.sequence} · ${tiebreak.song ? displaySongTitle(tiebreak.song.title) : "By hand"}`,
+      label: tiebreakLabel(tiebreak, displaySongTitle),
     })),
     { kind: "placement", id: 0, label: "Place" },
   ];
@@ -108,8 +113,11 @@ export default function MobileMatchTable(props: Props) {
     const tiebreak = match.tiebreaks.find((candidate) => candidate.id === metric.id)!;
     const standing = tiebreak.standings.find((candidate) => candidate.player.id === player.id);
     if (!standing) return <span className="text-ui-text-mute">—</span>;
+    if (tiebreak.kind === "automatic") {
+      return <span className="font-bold text-ui-text-soft">{formatAutomaticValue(tiebreak.algorithm, standing.value)}</span>;
+    }
     if (!tiebreak.song) {
-      const value = standing.manualPoints ?? 0;
+      const value = standing.value ?? 0;
       return props.controls && !tiebreak.invalidated ? (
         <button type="button" className="min-h-11 min-w-11 font-semibold" onClick={() =>
           editManual(`${player.playerName} · Tiebreak ${tiebreak.sequence}`, value, (next) =>
