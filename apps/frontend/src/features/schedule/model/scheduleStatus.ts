@@ -9,6 +9,12 @@ const staleMessages: Record<ScheduleStaleCode, (schedule: ScheduleDto) => string
     NO_ENTRANTS: (schedule) => `${schedule.staleDetails?.matchName ?? "The current match"} has no players.`,
     NOT_ENOUGH_ENTRANTS: (schedule) => `${schedule.staleDetails?.matchName ?? "The current match"} has only one player.`,
     UNRESOLVED_ENTRANTS: (schedule) => `${schedule.staleDetails?.matchName ?? "The current match"} is waiting for more entrants.`,
+    SOURCE_AWAITING_TIEBREAK: (schedule) => {
+        const places = schedule.staleDetails?.awaitedPlacements ?? [];
+        const which = places.length > 0 ? ` (${places.length === 1 ? "place" : "places"} ${places.join(", ")})` : "";
+
+        return `${schedule.staleDetails?.matchName ?? "The current match"} waits for ${schedule.staleDetails?.phaseGroupName ?? "a pool"}${which}, which is held by a tie.`;
+    },
     UNFILLABLE_ENTRANT_SLOTS: (schedule) =>
         `${schedule.staleDetails?.matchName ?? "The current match"} expects ${schedule.staleDetails?.requiredEntrantCount ?? "more"} players`
         + ` and can reach ${schedule.staleDetails?.reachableEntrantCount ?? "fewer"}: the advancement rules that send players here leave a seat`

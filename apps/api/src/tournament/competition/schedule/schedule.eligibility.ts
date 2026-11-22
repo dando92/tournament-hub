@@ -10,6 +10,7 @@ export type ScheduleMatchSnapshot = {
     roundCount: number;
     requiredEntrantCount: number;
     pendingRuleCount: number;
+    awaitingTiebreak?: { phaseGroupId: number; phaseGroupName: string; placements: number[] } | null;
     isCurrentEntry: boolean;
 };
 
@@ -28,6 +29,12 @@ export function evaluateLocalEligibility(match: ScheduleMatchSnapshot): Schedule
 
     const details = detailsOf(match);
 
+    // A seat held by a pool tie is the reason, however many seats are empty.
+    if (match.awaitingTiebreak && match.playerIds.length < match.requiredEntrantCount) {
+        const { phaseGroupId, phaseGroupName, placements } = match.awaitingTiebreak;
+
+        return { kind: "stale", code: "SOURCE_AWAITING_TIEBREAK", details: { ...details, phaseGroupId, phaseGroupName, awaitedPlacements: placements } };
+    }
     if (match.playerIds.length === 0) {
         return { kind: "stale", code: "NO_ENTRANTS", details };
     }

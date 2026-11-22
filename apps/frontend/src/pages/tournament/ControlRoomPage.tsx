@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 
 import { useTournamentPageContext } from "@/features/tournament/model/TournamentPageContext";
 import { useArchivedSchedules, useSchedules } from "@/features/schedule/model/useSchedules";
@@ -10,6 +9,7 @@ import ControlRoomSchedulePanel from "@/features/control-room/ui/ControlRoomSche
 import ControlRoomEditor from "@/features/control-room/ui/ControlRoomEditor";
 import CreateScheduleModal from "@/features/control-room/ui/CreateScheduleModal";
 import StatusIcon from "@/shared/components/ui/StatusIcon";
+import PoolTiebreakAwaited from "@/features/control-room/ui/PoolTiebreakAwaited";
 import { btnPrimary, btnSecondary } from "@/styles/buttonStyles";
 
 export default function ControlRoomPage() {
@@ -27,7 +27,7 @@ export default function ControlRoomPage() {
     );
     const summaries = useMemo(() => visible.map((schedule) => summarizeSchedule(schedule)), [visible]);
     const selected = visible.find((schedule) => schedule.id === selectedScheduleId) ?? operationalFirst(visible) ?? null;
-    const waitingElsewhere = visible.filter((schedule) => schedule.staleCode && schedule.id !== selected?.id);
+    const actionNeeded = visible.filter((schedule) => schedule.staleCode);
 
     if (!controls) {
         return <p className="text-sm text-ui-text-mute">Control Room is available to tournament staff.</p>;
@@ -75,35 +75,29 @@ export default function ControlRoomPage() {
                         </div>
 
                         <div className="flex min-w-0 flex-col gap-4">
-                            {waitingElsewhere.length > 0 && (
-                                <section className="rounded-xl border border-state-pending/40 bg-state-pending/10 p-4">
-                                    <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ui-text-mute">
-                                        <StatusIcon status="pending" />
-                                        Needs you elsewhere
-                                    </h3>
+                            <section className={`rounded-xl border p-4 ${actionNeeded.length > 0 ? "border-state-pending/40 bg-state-pending/10" : "border-ui-border bg-ui-raised"}`}>
+                                <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ui-text-mute">
+                                    {actionNeeded.length > 0 && <StatusIcon status="pending" />}
+                                    Action needed
+                                </h3>
+                                {actionNeeded.length === 0 ? (
+                                    <p className="mt-3 text-xs text-ui-text-mute">Nothing is waiting on you.</p>
+                                ) : (
                                     <ul className="mt-3 flex flex-col gap-3">
-                                        {waitingElsewhere.map((schedule) => (
+                                        {actionNeeded.map((schedule) => (
                                             <li key={schedule.id}>
                                                 <p className="text-sm font-bold text-ui-text">{schedule.name}</p>
                                                 <p className="mt-0.5 text-xs leading-5 text-ui-text-soft">{scheduleStaleMessage(schedule)}</p>
-                                                <button type="button" className={`${btnSecondary} mt-2 text-xs`} onClick={() => setSelectedScheduleId(schedule.id)}>
-                                                    Go to {schedule.name}
-                                                </button>
+                                                <PoolTiebreakAwaited schedule={schedule} tournamentId={tournamentId} divisions={divisions} />
+                                                {schedule.id !== selected?.id && (
+                                                    <button type="button" className={`${btnSecondary} mt-2 text-xs`} onClick={() => setSelectedScheduleId(schedule.id)}>
+                                                        Go to {schedule.name}
+                                                    </button>
+                                                )}
                                             </li>
                                         ))}
                                     </ul>
-                                </section>
-                            )}
-
-                            <section className="rounded-xl border border-ui-border bg-ui-raised p-4">
-                                <h3 className="text-xs font-semibold uppercase tracking-wider text-ui-text-mute">Tournament tools</h3>
-                                <p className="mt-3 text-xs text-ui-text-mute">
-                                    The whole tournament, side by side, is on the{" "}
-                                    <Link className="underline" to={`/tournament/${tournamentId}/schedule`}>
-                                        Schedule
-                                    </Link>{" "}
-                                    page.
-                                </p>
+                                )}
                             </section>
                         </div>
                     </div>

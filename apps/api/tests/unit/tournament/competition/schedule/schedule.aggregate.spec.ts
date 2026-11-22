@@ -124,6 +124,17 @@ describe("schedule eligibility", () => {
         });
     });
 
+    it("names the pool whose tie holds an empty seat", () => {
+        const awaitingTiebreak = { phaseGroupId: 7, phaseGroupName: "Pool A", placements: [1] };
+
+        expect(evaluateLocalEligibility({ ...playable, playerIds: [2], pendingRuleCount: 1, awaitingTiebreak })).toMatchObject({
+            kind: "stale",
+            code: "SOURCE_AWAITING_TIEBREAK",
+            details: { matchId: 1, phaseGroupId: 7, phaseGroupName: "Pool A", awaitedPlacements: [1] },
+        });
+        expect(evaluateLocalEligibility({ ...playable, awaitingTiebreak })).toEqual({ kind: "eligible" });
+    });
+
     it("holds a playable match while another one has its players", () => {
         expect(evaluateConflicts(playable, { blockingMatchIds: [], blockingPlayerIds: [] })).toEqual({ kind: "eligible" });
         expect(evaluateConflicts(playable, { blockingMatchIds: [9], blockingPlayerIds: [2] })).toMatchObject({

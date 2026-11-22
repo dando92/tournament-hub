@@ -8,6 +8,7 @@ export type ScheduleStaleCode =
     | "NO_ENTRANTS"
     | "NOT_ENOUGH_ENTRANTS"
     | "UNRESOLVED_ENTRANTS"
+    | "SOURCE_AWAITING_TIEBREAK"
     | "UNFILLABLE_ENTRANT_SLOTS"
     | "NO_ROUNDS"
     | "MATCH_ALREADY_ACTIVE"
@@ -24,6 +25,9 @@ export type ScheduleStaleDetails = {
     reachableEntrantCount?: number;
     blockingMatchIds?: number[];
     blockingPlayerIds?: number[];
+    phaseGroupId?: number;
+    phaseGroupName?: string;
+    awaitedPlacements?: number[];
 };
 
 export type ScheduleEntryDto = {

@@ -61,6 +61,7 @@ type ScheduleEntryRow = {
     playerIds: number[] | null;
     requiredEntrantCount: number;
     pendingRuleCount: number;
+    awaitingTiebreak: { phaseGroupId: number; phaseGroupName: string; placements: number[] } | null;
 };
 
 const SCHEDULE_ENTRY_SNAPSHOTS = `
@@ -79,7 +80,8 @@ const SCHEDULE_ENTRY_SNAPSHOTS = `
                 COALESCE(rounds."count", 0)::int AS "roundCount",
                 players."ids" AS "playerIds",
                 GREATEST(COALESCE(slots."required", 0), 2)::int AS "requiredEntrantCount",
-                COALESCE(slots."pending", 0)::int AS "pendingRuleCount"
+                COALESCE(slots."pending", 0)::int AS "pendingRuleCount",
+                awaiting."json" AS "awaitingTiebreak"
     FROM        "schedule_entry" entry
     LEFT JOIN   "match" m ON m."id" = entry."matchId"
     LEFT JOIN   "competition_address" ca ON ca."matchId" = m."id"
@@ -112,6 +114,19 @@ const SCHEDULE_ENTRY_SNAPSHOTS = `
                     ) source ON TRUE
                     WHERE   target."targetKind" = 'match' AND target."targetId" = m."id"
                 ) slots ON TRUE
+    LEFT JOIN   LATERAL (
+                    SELECT   json_build_object(
+                                 'phaseGroupId', pg."id",
+                                 'phaseGroupName', pg."name",
+                                 'placements', json_agg(target."sourcePlacement" ORDER BY target."sourcePlacement")
+                             ) AS "json"
+                    FROM     "advancement_rule" target
+                    JOIN     "phase_group" pg ON pg."id" = target."sourceId" AND pg."state" = 'tiebreak_required'
+                    WHERE    target."sourceKind" = 'phase_group' AND target."targetKind" = 'match' AND target."targetId" = m."id"
+                    GROUP BY pg."id", pg."name"
+                    ORDER BY pg."id"
+                    LIMIT    1
+                ) awaiting ON TRUE
     WHERE       entry."scheduleId" = $1
     ORDER BY    entry."position"
 `;
@@ -397,6 +412,7 @@ export class ScheduleRunner {
                 roundCount: Number(row.roundCount),
                 requiredEntrantCount: Number(row.requiredEntrantCount),
                 pendingRuleCount: Number(row.pendingRuleCount),
+                awaitingTiebreak: row.awaitingTiebreak,
                 isCurrentEntry: entryId === currentEntryId,
             },
         };
