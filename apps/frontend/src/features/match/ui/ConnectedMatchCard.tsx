@@ -68,7 +68,7 @@ export default function ConnectedMatchCard({
         actions.saveScore(playerId, roundId, { percentage, isFailed, scoreId })
       }
       onDeleteStanding={actions.deleteStanding}
-      onCreateTiebreak={(playerIds, songId) => actions.createTiebreak(match.id, playerIds, songId)}
+      onCreateTiebreak={(playerIds, songId, algorithm) => actions.createTiebreak(match.id, playerIds, songId, algorithm)}
       onDeleteTiebreak={(tiebreakId) => actions.deleteTiebreak(match.id, tiebreakId)}
       onSaveTiebreakScore={(tiebreakId, playerId, percentage, isFailed, scoreId) =>
         actions.saveTiebreakScore(match.id, tiebreakId, playerId, { percentage, isFailed, scoreId })

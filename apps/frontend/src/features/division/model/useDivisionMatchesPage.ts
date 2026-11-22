@@ -8,6 +8,7 @@ import { useCreateMatchAction } from "@/features/match/model/useCreateMatchActio
 import { useMatches } from "@/features/match/model/useMatches";
 import { Match, MatchHighlight } from "@/features/match/model/types";
 import { matchMatchesQuery } from "@/features/match/model/matchSearch";
+import { PoolPanelView, readPoolPanelView, writePoolPanelView } from "@/shared/lib/poolPanelView";
 
 export type PoolGroup = {
   pool: PhaseGroup;
@@ -23,7 +24,8 @@ export function useDivisionMatchesPage() {
   const { phaseId: phaseIdParam, poolId: poolIdParam } = useParams<{ phaseId?: string; poolId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState("");
-  const [selectedPhaseGroupId, setSelectedPhaseGroupId] = useState<number | null>(null);
+  const [selectedPhaseGroupId, setSelectedPhaseGroupId] = useState<number | null>(() => Number(searchParams.get("pool")) || null);
+  const [poolView, setPoolView] = useState<PoolPanelView>(() => (searchParams.get("view") === "standings" ? "standings" : readPoolPanelView()));
   const [highlight, setHighlight] = useState<MatchHighlight>({ matchId: null, phaseGroupId: null });
   const { matches, actions } = useMatches(division.id);
   const matchCreation = useCreateMatchAction();
@@ -111,6 +113,11 @@ export function useDivisionMatchesPage() {
     createTargetPhase: scopePhaseId ?? groups[0]?.phaseId ?? undefined,
     scopePoolId,
     advancementEditorPool: editingAdvancement ? scopedPool : undefined,
+    poolView,
+    setPoolView: (view: PoolPanelView) => {
+      setPoolView(view);
+      writePoolPanelView(view);
+    },
     setQuery,
     setHighlight,
     commitMatch: (match: Match) => actions.commitMatchResult(match.id),

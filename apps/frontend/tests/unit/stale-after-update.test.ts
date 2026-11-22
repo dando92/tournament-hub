@@ -33,6 +33,8 @@ test('a pool event stales the tree and the match lists', () => {
     divisionKeys.summary(2),
     matchKeys.byPhaseGroup(4),
     matchKeys.byDivision(2),
+    matchKeys.poolStandings(4),
+    ...scheduleKeys.lists(1),
   ]);
 });
 

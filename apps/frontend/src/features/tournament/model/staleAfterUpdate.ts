@@ -84,6 +84,8 @@ export function staleAfterUpdate(message: TournamentSocketMessage): QueryKey[] {
         divisionKeys.summary(message.data.divisionId),
         matchKeys.byPhaseGroup(message.data.phaseGroupId),
         matchKeys.byDivision(message.data.divisionId),
+        matchKeys.poolStandings(message.data.phaseGroupId),
+        ...scheduleKeys.lists(message.data.tournamentId),
       ];
     case "MatchUpdate":
       return [

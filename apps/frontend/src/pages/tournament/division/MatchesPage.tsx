@@ -6,7 +6,9 @@ import ConnectedMatchCard from "@/features/match/ui/ConnectedMatchCard";
 import MatchListRow from "@/features/match/ui/MatchListRow";
 import { rowOfMatch } from "@/features/match/model/matchRow";
 import CreateMatchModal from "@/features/match/ui/CreateMatchModal";
-import StatusIcon from "@/shared/components/ui/StatusIcon";
+import PoolStandingsTable from "@/features/match/ui/PoolStandingsTable";
+import PoolTiebreakButton from "@/features/match/ui/PoolTiebreakButton";
+import StatusIcon, { StatusBadge } from "@/shared/components/ui/StatusIcon";
 import CreateCard from "@/shared/components/ui/CreateCard";
 import { poolStatus } from "@/features/tournament/model/treeStatus";
 import { btnPrimary } from "@/styles/buttonStyles";
@@ -59,6 +61,22 @@ export default function DivisionMatchesPage() {
           {page.totalInScope} match{page.totalInScope !== 1 ? "es" : ""}
         </span>
 
+        {page.selectedPhaseGroupId !== null && (
+          <span className="inline-flex overflow-hidden rounded-lg border border-ui-border" role="group" aria-label="Pool view">
+            {(["matches", "standings"] as const).map((view) => (
+              <button
+                key={view}
+                type="button"
+                aria-pressed={page.poolView === view}
+                onClick={() => page.setPoolView(view)}
+                className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] ${page.poolView === view ? "bg-ui-selected text-ui-text" : "text-ui-text-mute"}`}
+              >
+                {view === "matches" ? "Matches" : "Standings"}
+              </button>
+            ))}
+          </span>
+        )}
+
         {controls && page.createTargetPool !== undefined && (
           <button type="button" onClick={matchCreation.openCreateMatch} className={`${btnPrimary} ml-auto text-sm`}>
             <FontAwesomeIcon icon={faPlus} className="mr-2 text-xs" />
@@ -81,7 +99,7 @@ export default function DivisionMatchesPage() {
               .filter((group) => group.matches.length > 0)
               .map((group) => (
                 <section key={group.pool.id} className="border-t border-ui-separator first:border-t-0">
-                  <header className="sticky top-0 z-10 border-b border-ui-separator bg-ui-row text-[11px] font-semibold uppercase tracking-wider text-ui-text-mute">
+                  <header className="sticky top-0 z-10 flex items-center border-b border-ui-separator bg-ui-row text-[11px] font-semibold uppercase tracking-wider text-ui-text-mute">
                     <button
                       type="button"
                       aria-pressed={page.selectedPhaseGroupId === group.pool.id}
@@ -101,6 +119,15 @@ export default function DivisionMatchesPage() {
                         {group.matches.length}
                       </span>
                     </button>
+                    {group.pool.state === "tiebreak_required" && (
+                      <span className="mr-3 shrink-0 normal-case tracking-normal">
+                        {controls ? (
+                          <PoolTiebreakButton phaseGroupId={group.pool.id} tournamentId={tournamentId} divisionId={division.id} appearance="row" />
+                        ) : (
+                          <StatusBadge status="pending" label="Tiebreak required" />
+                        )}
+                      </span>
+                    )}
                   </header>
                   {group.matches.map((match) => (
                     <div key={match.id} ref={match.id === highlight.matchId ? page.routedRowRef : undefined}>
@@ -121,6 +148,9 @@ export default function DivisionMatchesPage() {
         </div>
       )}
 
+      {page.selectedPhaseGroupId !== null && page.poolView === "standings" ? (
+        <PoolStandingsTable phaseGroupId={page.selectedPhaseGroupId} controls={controls} tournamentId={tournamentId} divisionId={division.id} />
+      ) : (
       <div className="flex flex-col gap-3">
         {page.displayedMatches.map((match) => (
           <ConnectedMatchCard
@@ -137,6 +167,7 @@ export default function DivisionMatchesPage() {
           />
         ))}
       </div>
+      )}
 
       <CreateMatchModal
         open={matchCreation.createMatchOpen}

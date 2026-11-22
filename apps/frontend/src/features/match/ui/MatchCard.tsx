@@ -1,4 +1,4 @@
-import { Match, MatchAdvancementRuleInput, MatchHighlight, MatchNeighbour, RoundSourceRequest } from "@/features/match/model/types";
+import { Match, MatchAdvancementRuleInput, MatchHighlight, MatchNeighbour, RoundSourceRequest, TiebreakAlgorithm } from "@/features/match/model/types";
 import { Division } from "@/features/division/model/types";
 import { Entrant } from "@/features/participant/model/types";
 import AddEditSongToMatchModal from "@/features/match/ui/AddEditSongToMatchModal";
@@ -59,7 +59,7 @@ type MatchCardProps = {
     scoreId?: number,
   ) => Promise<void>;
   onDeleteStanding: (playerId: number, roundId: number) => Promise<void>;
-  onCreateTiebreak: (playerIds: number[], songId?: number) => Promise<void>;
+  onCreateTiebreak: (playerIds: number[], songId?: number, algorithm?: TiebreakAlgorithm) => Promise<void>;
   onDeleteTiebreak: (tiebreakId: number) => void;
   onSaveTiebreakScore: (
     tiebreakId: number,
@@ -299,7 +299,7 @@ export default function MatchCard({
       />
       <TiebreakModal
         open={tiebreakModalOpen}
-        match={match}
+        owner={{ kind: "match", match }}
         tournamentId={tournamentId}
         divisionId={division.id}
         onClose={() => setTiebreakModalOpen(false)}

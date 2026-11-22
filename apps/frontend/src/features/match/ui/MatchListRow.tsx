@@ -7,6 +7,7 @@ import {
   getMatchProgressStatus,
 } from "@/features/match/model/matchStatus";
 import type { MatchRowModel } from "@/features/match/model/matchRow";
+import { btnRowAction } from "@/styles/buttonStyles";
 
 
 type MatchListRowProps = {
@@ -128,7 +129,7 @@ export default function MatchListRow({
           <button
             type="button"
             onClick={needsTiebreak ? onTiebreak : onCommit}
-            className="pointer-events-auto rounded-md border border-state-pending/30 bg-state-pending/10 px-3 py-1 text-xs font-semibold text-ui-text-soft transition-colors hover:bg-state-pending/20"
+            className={`pointer-events-auto ${btnRowAction}`}
           >
             {needsTiebreak ? "Tiebreak" : "Commit"}
           </button>
