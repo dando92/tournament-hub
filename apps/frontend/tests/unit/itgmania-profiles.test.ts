@@ -45,6 +45,17 @@ test('the archive contains one profile per player under LocalProfiles and preser
   assert.match(await zip.file('LocalProfiles/Alice_Bob (2)/Editable.ini')!.async('string'), /\r\nDisplayName=Alice\\Bob\r\n/);
 });
 
+test('each profile carries its hub player id in TournamentHub.ini', async () => {
+  const archive = await createItgmaniaProfilesArchive([
+    { id: 88, playerName: 'Ann' },
+    { id: 89, playerName: 'Ann' },
+  ]);
+  const zip = await JSZip.loadAsync(await archive.arrayBuffer());
+
+  assert.equal(await zip.file('LocalProfiles/Ann/TournamentHub.ini')!.async('string'), '[TournamentHub]\r\nPlayerId=88\r\n');
+  assert.equal(await zip.file('LocalProfiles/Ann (2)/TournamentHub.ini')!.async('string'), '[TournamentHub]\r\nPlayerId=89\r\n');
+});
+
 test('only filesystem names are sanitized', () => {
   assert.equal(sanitizeWindowsName('Finals: 2026.', 'Tournament'), 'Finals_ 2026');
   assert.equal(itgmaniaArchiveFileName('Finals: 2026.'), 'Finals_ 2026.zip');

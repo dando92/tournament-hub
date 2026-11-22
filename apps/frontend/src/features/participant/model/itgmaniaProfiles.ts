@@ -52,6 +52,7 @@ export async function createItgmaniaProfilesArchive(players: Player[]): Promise<
         const folder = uniqueFolderName(sanitizeWindowsName(player.playerName, `Player ${player.id}`), usedFolders);
         const editableIni = EDITABLE_INI_TEMPLATE.replace(/^DisplayName=.*$/m, `DisplayName=${player.playerName}`);
         zip.file(`LocalProfiles/${folder}/Editable.ini`, editableIni);
+        zip.file(`LocalProfiles/${folder}/TournamentHub.ini`, `[TournamentHub]\r\nPlayerId=${player.id}\r\n`);
     }
 
     return zip.generateAsync({ type: "blob" });
