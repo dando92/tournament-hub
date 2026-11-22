@@ -66,7 +66,7 @@ export class DivisionCommands {
 
     async updateSeeding(divisionId: number, entrantIds: number[]): Promise<void> {
         const division = await this.store.loadOrFail(divisionId);
-        division.seed(entrantIds);
+        division.seed(entrantIds, await this.store.poolLockingSeeding(divisionId));
 
         await this.store.save(division);
         await this.publisher.emitDivisionUpdate(division.address);

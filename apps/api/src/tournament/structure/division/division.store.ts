@@ -11,6 +11,16 @@ const DIVISION_GRAPH: FindOptionsRelations<Division> = {
     entrants: { participants: { player: true } },
 };
 
+const POOL_WITH_COMMITTED_RESULT = `
+    SELECT   pg."name" AS "name"
+    FROM     "phase_group" pg
+    JOIN     "phase" ph ON ph."id" = pg."phaseId"
+    WHERE    ph."divisionId" = $1
+        AND  EXISTS (SELECT 1 FROM "match" m WHERE m."phaseGroupId" = pg."id" AND m."state" = 'completed')
+    ORDER BY pg."id"
+    LIMIT    1
+`;
+
 @Injectable()
 export class DivisionStore {
     constructor(
@@ -58,6 +68,12 @@ export class DivisionStore {
 
             return participant;
         });
+    }
+
+    async poolLockingSeeding(divisionId: number): Promise<string | null> {
+        const rows: Array<{ name: string }> = await this.dataSource.query(POOL_WITH_COMMITTED_RESULT, [divisionId]);
+
+        return rows[0]?.name ?? null;
     }
 
     async locatePhase(phaseId: number): Promise<number> {

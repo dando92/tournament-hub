@@ -35,6 +35,8 @@ export type DivisionSummaryDto = {
     structureVersion: number;
     entrantCount: number;
     matchCount: number;
+    // The pool whose committed result has locked the seeding, if any.
+    seedingLockedBy: { phaseGroupId: number; name: string } | null;
     phases: DivisionPhaseDto[];
 };
 

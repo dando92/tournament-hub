@@ -30,6 +30,7 @@ type StructureRow = {
     bracketType: string | null;
     state: PhaseGroupState | null;
     matchCount: number;
+    committedMatchCount: number;
 };
 
 const structureInScope = (predicate: string): string => `
@@ -43,12 +44,14 @@ const structureInScope = (predicate: string): string => `
             pg."displayIdentifier"  AS "displayIdentifier",
             pg."bracketType"        AS "bracketType",
             pg."state"              AS "state",
-            COALESCE(matches."count", 0) AS "matchCount"
+            COALESCE(matches."count", 0) AS "matchCount",
+            COALESCE(matches."committed", 0) AS "committedMatchCount"
     FROM        "division" d
     LEFT JOIN   "phase" ph ON ph."divisionId" = d."id"
     LEFT JOIN   "phase_group" pg ON pg."phaseId" = ph."id"
     LEFT JOIN LATERAL (
-        SELECT  COUNT(*)::int AS "count"
+        SELECT  COUNT(*)::int AS "count",
+                (COUNT(*) FILTER (WHERE m."state" = 'completed'))::int AS "committed"
         FROM    "match" m
         WHERE   m."phaseGroupId" = pg."id"
     ) matches ON TRUE
@@ -200,6 +203,9 @@ export class TreeQueries {
             });
             phase.matchCount += row.matchCount;
             division.matchCount += row.matchCount;
+            if (row.committedMatchCount > 0 && !division.seedingLockedBy) {
+                division.seedingLockedBy = { phaseGroupId: row.phaseGroupId, name: row.phaseGroupName ?? '' };
+            }
         }
 
         return divisions;
@@ -220,6 +226,7 @@ export class TreeQueries {
             structureVersion: row.divisionStructureVersion,
             entrantCount,
             matchCount: 0,
+            seedingLockedBy: null,
             phases: [],
         };
         divisions.push(division);

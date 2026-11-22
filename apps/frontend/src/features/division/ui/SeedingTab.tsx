@@ -25,6 +25,8 @@ export default function SeedingTab({ division, entrants: roster, canEdit }: Seed
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const lowerSearch = search.toLowerCase();
+  const lockedBy = division.seedingLockedBy;
+  const editable = canEdit && !lockedBy;
 
   useEffect(() => {
     setDraftEntrantIds(entrants.map((entrant) => entrant.id));
@@ -73,7 +75,16 @@ export default function SeedingTab({ division, entrants: roster, canEdit }: Seed
 
   return (
     <div className="flex w-full flex-col gap-4">
-      <PlayersSearchBar value={search} onChange={setSearch} />
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <PlayersSearchBar value={search} onChange={setSearch} />
+        </div>
+        {lockedBy && (
+          <span className="shrink-0 rounded-full border border-ui-border-strong bg-ui-selected px-2.5 py-0.5 text-xs font-semibold text-ui-text-soft">
+            Locked
+          </span>
+        )}
+      </div>
 
       <DragDropContext onDragEnd={handleDragEnd}>
         <Droppable droppableId="division-seeding">
@@ -83,7 +94,7 @@ export default function SeedingTab({ division, entrants: roster, canEdit }: Seed
                 const entrant = entrantsById.get(entrantId);
                 if (!entrant) return null;
 
-                const reorderable = canEdit && !saving;
+                const reorderable = editable && !saving;
 
                 return (
                   <Draggable
@@ -116,7 +127,13 @@ export default function SeedingTab({ division, entrants: roster, canEdit }: Seed
         </Droppable>
       </DragDropContext>
 
-      {canEdit && (
+      {canEdit && lockedBy && (
+        <p className="text-right text-sm text-ui-text-mute">
+          Seeding is locked: {lockedBy.name} has a committed result, and the seed can decide a tie.
+        </p>
+      )}
+
+      {editable && (
         <div className="flex justify-end gap-2">
           <button
             type="button"

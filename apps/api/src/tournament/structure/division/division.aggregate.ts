@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Division, Entrant, Participant, Phase, Tournament } from '@tournament-hub/persistence';
 import type { ScoringSystemType } from '@tournament-hub/scoring';
 
@@ -109,7 +109,17 @@ export class DivisionAggregate {
         this.division.tournament = tournament;
     }
 
-    seed(entrantIds: number[]): void {
+    // Seeding is locked once a pool has a committed result, since the seed can
+    // decide a tie and frozen results may already depend on it.
+    seed(entrantIds: number[], lockingPoolName: string | null = null): void {
+        if (lockingPoolName !== null) {
+            throw new ConflictException({
+                code: 'SEEDING_LOCKED',
+                message: `The seeding of division ${this.division.id} is locked: ${lockingPoolName} has a committed result`,
+                phaseGroupName: lockingPoolName,
+            });
+        }
+
         const entrantsById = new Map((this.division.entrants ?? []).map((entrant) => [entrant.id, entrant]));
 
         entrantIds.forEach((entrantId, index) => {
