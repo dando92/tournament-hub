@@ -43,20 +43,19 @@ export default function PoolStandingsTable({ phaseGroupId, controls, tournamentI
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusIcon status={status.status} className="h-3.5 w-3.5" />
-        <span className="text-sm font-semibold text-ui-text">{status.label}</span>
-        {standings.status === "tiebreak_required" && (
-          <span className="text-xs text-ui-text-mute">
-            {standings.ambiguousTies.map((tie) => `places ${tie.fromPlacement}–${tie.toPlacement}`).join(", ")} lead to different places
-          </span>
-        )}
-        {canBreak && (
-          <button type="button" className={`${btnPrimary} ml-auto text-xs`} onClick={() => setTiebreakOpen(true)}>
+      {canBreak ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-state-pending/30 bg-state-pending/10 px-3 py-2">
+          <span className="text-sm text-ui-text-soft">A tied placement has different advancement destinations.</span>
+          <button type="button" className={`${btnPrimary} text-sm`} onClick={() => setTiebreakOpen(true)}>
             Create tiebreak
           </button>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusIcon status={status.status} className="h-3.5 w-3.5" />
+          <span className="text-sm font-semibold text-ui-text">{status.label}</span>
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded-lg border border-ui-border bg-ui-row">
         <table className="w-full border-collapse text-sm">
