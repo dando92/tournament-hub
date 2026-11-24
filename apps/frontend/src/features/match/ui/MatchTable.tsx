@@ -8,6 +8,7 @@ import DeleteConfirmButton from "@/shared/components/ui/DeleteConfirmButton";
 import { toOrdinal } from "@/shared/utils";
 import MobileMatchTable from "@/features/match/ui/MobileMatchTable";
 import OverflowMarquee from "@/shared/components/ui/OverflowMarquee";
+import WarmUpChip from "@/features/match/ui/WarmUpChip";
 import { displaySongTitle } from "@/features/song/model/songTitle";
 import { tiebreakLabel } from "@/features/match/model/tiebreaks";
 import RoundCountedToggle from "@/features/match/ui/RoundCountedToggle";
@@ -157,11 +158,7 @@ export default function MatchTable({
                       key={round.id}
                       className={`px-1 sm:px-3 py-2.5 text-center font-semibold ${song ? "min-w-[70px]" : "min-w-[92px]"} sm:min-w-[130px]${warmUp ? " border-x border-dashed border-ui-border-strong" : ""}`}
                     >
-                      {warmUp && (
-                        <span className="mb-1 inline-block rounded border border-dashed border-ui-text-mute px-1.5 text-[9px] font-bold tracking-wider text-ui-text-soft">
-                          Warm-up
-                        </span>
-                      )}
+                      {warmUp && <WarmUpChip className="mb-1" />}
                       <div className="flex items-center justify-center gap-1.5">
                         <OverflowMarquee text={title} className="max-w-[110px]" />
                         {canEditMatchContent && song && onSetRoundCounted && (

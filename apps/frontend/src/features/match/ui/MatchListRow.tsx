@@ -9,6 +9,7 @@ import {
 import type { MatchRowModel } from "@/features/match/model/matchRow";
 import { btnRowAction } from "@/styles/buttonStyles";
 
+const FADE_WIDTH = 16;
 
 type MatchListRowProps = {
   match: MatchRowModel;
@@ -33,8 +34,7 @@ export default function MatchListRow({
 }: MatchListRowProps) {
   const nameViewportRef = useRef<HTMLSpanElement>(null);
   const nameContentRef = useRef<HTMLSpanElement>(null);
-  const statusRef = useRef<HTMLDivElement>(null);
-  const [marqueeLayout, setMarqueeLayout] = useState({ distance: 0, fadeWidth: 0 });
+  const [marqueeDistance, setMarqueeDistance] = useState(0);
   const [mobileMarquee, setMobileMarquee] = useState(false);
   const { progress, blocker, playerCount, songCount, handScored } = match;
   const dotLabel = activeLabel ?? getActiveLabel(match.active);
@@ -55,30 +55,25 @@ export default function MatchListRow({
   useEffect(() => {
     const viewport = nameViewportRef.current;
     const content = nameContentRef.current;
-    const statusOverlay = statusRef.current;
-    if (!viewport || !content || !statusOverlay) return;
+    if (!viewport || !content) {
+      return;
+    }
 
-    const measure = () => {
-      const fadeWidth = Math.min(viewport.clientWidth, statusOverlay.offsetWidth + 16);
-      setMarqueeLayout({
-        distance: Math.max(0, content.scrollWidth - (viewport.clientWidth - fadeWidth)),
-        fadeWidth,
-      });
-    };
+    const measure = () => setMarqueeDistance(Math.max(0, content.scrollWidth - (viewport.clientWidth - FADE_WIDTH)));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     observer.observe(content);
-    observer.observe(statusOverlay);
     return () => observer.disconnect();
   }, [match.name, match.subtitle, meta]);
 
+  const canMarquee = marqueeDistance > 0;
+  const fade = `linear-gradient(to right, black 0, black calc(100% - ${FADE_WIDTH}px), transparent 100%)`;
   const marqueeStyle = {
-    "--marquee-distance": `${marqueeLayout.distance}px`,
-    WebkitMaskImage: `linear-gradient(to right, black 0, black calc(100% - ${marqueeLayout.fadeWidth}px), transparent 100%)`,
-    maskImage: `linear-gradient(to right, black 0, black calc(100% - ${marqueeLayout.fadeWidth}px), transparent 100%)`,
+    "--marquee-distance": `${marqueeDistance}px`,
+    WebkitMaskImage: canMarquee ? fade : undefined,
+    maskImage: canMarquee ? fade : undefined,
   } as CSSProperties;
-  const canMarquee = marqueeLayout.distance > 0;
 
   return (
     <div
@@ -124,12 +119,12 @@ export default function MatchListRow({
         </span>
       </button>
 
-      <div ref={statusRef} className="pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center pr-3">
+      <div className="flex shrink-0 items-center pr-3">
         {canCommit || needsTiebreak ? (
           <button
             type="button"
             onClick={needsTiebreak ? onTiebreak : onCommit}
-            className={`pointer-events-auto ${btnRowAction}`}
+            className={btnRowAction}
           >
             {needsTiebreak ? "Tiebreak" : "Commit"}
           </button>

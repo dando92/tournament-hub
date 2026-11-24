@@ -8,6 +8,7 @@ import { displaySongTitle } from "@/features/song/model/songTitle";
 import { formatAutomaticValue, tiebreakLabel } from "@/features/match/model/tiebreaks";
 import BaseModal from "@/shared/components/ui/BaseModal";
 import OverflowMarquee from "@/shared/components/ui/OverflowMarquee";
+import WarmUpChip from "@/features/match/ui/WarmUpChip";
 import { btnPrimary, btnSecondary } from "@/styles/buttonStyles";
 
 type Props = {
@@ -22,7 +23,7 @@ type Props = {
 };
 
 type Metric =
-  | { kind: "round"; id: number; label: string }
+  | { kind: "round"; id: number; label: string; warmUp: boolean }
   | { kind: "points"; id: 0; label: "Points" }
   | { kind: "tiebreak"; id: number; label: string }
   | { kind: "placement"; id: 0; label: "Place" };
@@ -43,7 +44,8 @@ export default function MobileMatchTable(props: Props) {
     ...match.rounds.map((round, index): Metric => ({
       kind: "round",
       id: round.id,
-      label: round.song ? `${round.counted === false ? "Warm-up · " : ""}${displaySongTitle(round.song.title)}` : `By hand ${index + 1}`,
+      label: round.song ? displaySongTitle(round.song.title) : `By hand ${index + 1}`,
+      warmUp: round.counted === false,
     })),
     { kind: "points", id: 0, label: "Points" },
     ...match.tiebreaks.map((tiebreak): Metric => ({
@@ -60,7 +62,16 @@ export default function MobileMatchTable(props: Props) {
   }
 
   function metricHeader(metric: Metric) {
-    return <OverflowMarquee text={metric.label} className="min-w-0 flex-1" />;
+    const marquee = <OverflowMarquee text={metric.label} className="min-w-0 flex-1" />;
+    if (metric.kind !== "round" || !metric.warmUp) {
+      return marquee;
+    }
+    return (
+      <span className="flex min-w-0 flex-col items-start gap-0.5">
+        <WarmUpChip />
+        {marquee}
+      </span>
+    );
   }
 
   function cell(player: (typeof players)[number], metric: Metric) {
