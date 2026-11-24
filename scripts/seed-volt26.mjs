@@ -2,6 +2,11 @@
 // the HTTP API, and plays it to the points worth testing by hand: pool ties,
 // match ties, warm-ups, reopening, the seeding lock and schedules held by a tie.
 //
+// Song counts follow the organizer: the first song of every match is a warm-up
+// and every later one counts, so a two-song waterfall match is decided by one
+// song. The one-song placement finals (7th–8th, 7th–9th) have no warm-up, which
+// is what the rulebook's song totals add up to.
+//
 //   node --env-file=.env scripts/seed-volt26.mjs
 //
 // API_URL defaults to http://127.0.0.1:3000; the administrator comes from
@@ -307,7 +312,7 @@ async function buildLeaderboardDivision(tournamentId, divisionName, count, level
     for (let index = 0; index < groupCount; index += 1) {
         const seeds = [index, 2 * groupCount - 1 - index, 2 * groupCount + index, 4 * groupCount - 1 - index];
         const members = seeds.map((seed) => field[seed]);
-        const groupMatch = await match(roundOne.poolId, `Group ${String.fromCharCode(65 + index)}`, { players: members, rounds: levels.group });
+        const groupMatch = await match(roundOne.poolId, `Group ${String.fromCharCode(65 + index)}`, { players: members, warmUp: levels.groupWarmUp, rounds: levels.group });
         groups.push({ ...groupMatch, members });
     }
 
@@ -332,7 +337,7 @@ async function buildMaster(tournamentId) {
 
     const finalTop = await match(dayTwo.poolId, 'Final 1st–2nd (Bo5)', { warmUp: 15, rounds: [15, 15, 15], scoring: 'RoundWinner' });
     const finalBottom = await match(dayTwo.poolId, 'Final 3rd–4th (Bo3)', { warmUp: 14, rounds: [14, 14], scoring: 'RoundWinner' });
-    const semifinal = await match(dayTwo.poolId, 'Semifinal', { warmUp: 14, rounds: [14, 14, 14, 14] });
+    const semifinal = await match(dayTwo.poolId, 'Semifinal', { warmUp: 14, rounds: [14, 14, 14] });
     const seventh = await match(bracketPhase.poolId, 'Final 7th–8th', { rounds: [13] });
     const lastChance = await match(bracketPhase.poolId, 'Last Chance', { warmUp: 13, rounds: [13, 14] });
     const winners = await match(bracketPhase.poolId, 'Winner Bracket', { warmUp: 13, rounds: [13, 14] });
@@ -489,31 +494,33 @@ async function main() {
     const master = await buildMaster(tournament.id);
 
     const elite = await buildLeaderboardDivision(tournament.id, 'Elite', 24, {
-        group: [11, 11, 12, 12],
+        groupWarmUp: 11,
+        group: [11, 12, 12],
         waterfallWarmUp: 11,
-        waterfall: (low, isLast) => (isLast ? [11, 12] : [11, 11]),
+        waterfall: (low, isLast) => (isLast ? [12] : [11]),
         reverseWarmUp: 11,
-        reverse: [11, 12],
+        reverse: [12],
         semifinal: 12,
         final: 13,
     });
     for (const group of elite.groups) {
-        await play(group.id, elite.players, simulate(group.countedIds, group.members, 11));
+        await play(group.id, elite.players, simulate([group.warmUpId, ...group.countedIds], group.members, 11));
         await commit(group.id);
     }
     const eliteKept = await settlePoolTiesExcept(elite.roundOne.poolId, [2, 3]);
 
     const open = await buildLeaderboardDivision(tournament.id, 'Open', 32, {
-        group: [8, 8, 9, 9],
+        groupWarmUp: 8,
+        group: [8, 9, 9],
         waterfallWarmUp: 8,
-        waterfall: (low) => (low >= 20 ? [8, 8] : [8, 9]),
+        waterfall: (low) => (low >= 20 ? [8] : [9]),
         reverseWarmUp: 9,
-        reverse: [9, 9],
+        reverse: [9],
         semifinal: 10,
         final: 11,
     });
     for (const group of open.groups) {
-        await play(group.id, open.players, simulate(group.countedIds, group.members, 8));
+        await play(group.id, open.players, simulate([group.warmUpId, ...group.countedIds], group.members, 8));
     }
 
     const cases = await buildCases(tournament.id);
