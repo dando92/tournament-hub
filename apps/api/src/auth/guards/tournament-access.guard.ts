@@ -18,7 +18,7 @@ export class TournamentAccessGuard implements CanActivate {
         if (!user) return false;
         if (user.isAdmin) return true;
 
-        const tournamentId = Number(request.params.id);
+        const tournamentId = Number(request.params.id ?? request.params.tournamentId);
         if (isNaN(tournamentId)) return false;
 
         const participant = await this.participantRepo

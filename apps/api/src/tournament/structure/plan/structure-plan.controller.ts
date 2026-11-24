@@ -1,6 +1,8 @@
 import { Body, Controller, Param, Post, UseGuards, ValidationPipe } from '@nestjs/common';
 import type { StructurePlanAppliedDto } from '@tournament-hub/contracts';
 
+import { JwtAuthGuard } from '@auth/guards/jwt-auth.guard';
+import { TournamentAccessGuard } from '@auth/guards/tournament-access.guard';
 import { ApplyStructurePlanDto } from '@tournament/structure/plan/structure-plan.requests';
 import { StructurePlanCommands } from '@tournament/structure/plan/structure-plan.commands';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
@@ -20,6 +22,7 @@ export class StructurePlanController {
     }
 
     @Post('imports')
+    @UseGuards(JwtAuthGuard, TournamentAccessGuard)
     @RequireOpenTournament({ entity: 'tournament', location: 'params', field: 'tournamentId' })
     async import(
         @Param('tournamentId') tournamentId: number,

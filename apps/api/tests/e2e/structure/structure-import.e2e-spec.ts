@@ -53,6 +53,7 @@ describe('Structure import (e2e)', () => {
     it('creates the structure, registers the players in seed order and seats the matches', async () => {
         const imported = await request(app.getHttpServer())
             .post(`/tournaments/${tournamentId}/structure/imports`)
+            .set('Authorization', `Bearer ${accessToken}`)
             .send(
                 plan(
                     [
@@ -81,6 +82,7 @@ describe('Structure import (e2e)', () => {
     it('refuses a plan that seats somebody it does not carry', async () => {
         const refused = await request(app.getHttpServer())
             .post(`/tournaments/${tournamentId}/structure/imports`)
+            .set('Authorization', `Bearer ${accessToken}`)
             .send(
                 plan([
                     { ...create, localId: 'd', kind: 'division', name: 'Refused' },
@@ -91,5 +93,12 @@ describe('Structure import (e2e)', () => {
             )
             .expect(400);
         expect(JSON.stringify(refused.body)).toContain('ghost');
+    });
+
+    it('refuses an import from somebody who is not signed in', async () => {
+        await request(app.getHttpServer())
+            .post(`/tournaments/${tournamentId}/structure/imports`)
+            .send(plan([{ ...create, localId: 'd', kind: 'division', name: 'Anonymous' }]))
+            .expect(401);
     });
 });
