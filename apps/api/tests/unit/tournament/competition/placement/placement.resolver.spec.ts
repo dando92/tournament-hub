@@ -125,6 +125,13 @@ describe("resolvePlacements", () => {
             expect(result.entries.map((entry) => entry.playerId)).toEqual([2, 1, 3]);
         });
 
+        it("separates a tie whose positions lead to different slots of the same match", () => {
+            const result = resolvePlacements(averaged, [], [rule(1, 20, 3), rule(2, 20, 4)]);
+
+            expect(result.ambiguousTies).toEqual([]);
+            expect(result.entries.map((entry) => entry.playerId)).toEqual([2, 1, 3]);
+        });
+
         it("keeps the group tied when one of them has nothing to average", () => {
             const result = resolvePlacements([
                 { playerId: 1, points: 6, averagePercentage: 92.5 },

@@ -192,6 +192,8 @@ function byPlayerId(group: PlacementGroup): PlacementGroup {
     return [...group].sort((left, right) => left.playerId - right.playerId);
 }
 
+// The slot is left out: players tied into the same match or pool reach it either
+// way, and only the order of their seats depends on the tie.
 function outcomeOf(rule: AdvancementRouting | undefined): string {
-    return rule ? `${rule.targetKind}:${rule.targetId}:${rule.targetSlot}` : 'none';
+    return rule ? `${rule.targetKind}:${rule.targetId}` : 'none';
 }

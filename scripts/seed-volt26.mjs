@@ -410,7 +410,7 @@ async function buildCases(tournamentId) {
     const destinations = await phase(division.id, 'Destinations');
     const poolCases = await phase(division.id, 'Pool cases', 'Unseeded tie');
     const dest = {};
-    for (const letter of ['A', 'B', 'C', 'D', 'E', 'F']) {
+    for (const letter of ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']) {
         dest[letter] = await match(destinations.poolId, `Destination ${letter}`, { rounds: [12] });
     }
 
@@ -435,6 +435,15 @@ async function buildCases(tournamentId) {
         [failed.countedIds[1]]: { [c[9]]: 96.6, [c[8]]: 96.1, [c[10]]: -55.0, [c[11]]: -70.4 },
     });
 
+    // c8 and c9 tie for 1st–2nd, but both go on to Destination H: only their
+    // seats differ, so the match is ready without a tiebreak.
+    const sameTarget = await match(matchCases.poolId, 'Tie into the same match', { players: pick(c[8], c[9], c[10], c[11]), rounds: [12, 12] });
+    await route('match', sameTarget.id, [[1, dest.H.id, 1], [2, dest.H.id, 2]]);
+    await play(sameTarget.id, players, {
+        [sameTarget.countedIds[0]]: { [c[8]]: 97.9, [c[9]]: 96.4, [c[10]]: 94.0, [c[11]]: 92.2 },
+        [sameTarget.countedIds[1]]: { [c[9]]: 98.1, [c[8]]: 95.7, [c[10]]: 93.6, [c[11]]: 91.0 },
+    });
+
     const missingWarmUp = await match(matchCases.poolId, 'Warm-up not played by all', { players: pick(c[0], c[1], c[2], c[3]), warmUp: 12, rounds: [12, 12] });
     await play(missingWarmUp.id, players, { ...ordered(missingWarmUp.countedIds, [[c[0], c[1], c[2], c[3]], [c[0], c[2], c[1], c[3]]]), [missingWarmUp.warmUpId]: { [c[0]]: 96.0, [c[1]]: 95.2 } });
 
@@ -445,11 +454,12 @@ async function buildCases(tournamentId) {
     await play(toggle.id, players, toggleScores(toggle.countedIds, c));
     await call('POST', `/matches/${toggle.id}/tiebreaks`, { playerIds: [players[c[4]].playerId, players[c[5]].playerId], algorithm: 'MatchAveragePercentage' });
 
-    // Pools of two one-song matches whose winners tie for places that lead apart.
-    const twoMatchPool = async (poolId, [winnerOne, loserOne, winnerTwo, loserTwo], target) => {
+    // Pools of two one-song matches whose winners tie on points; 1st and 2nd go
+    // to the targets given, so the tie blocks only when they are different.
+    const twoMatchPool = async (poolId, [winnerOne, loserOne, winnerTwo, loserTwo], [firstTarget, secondTarget]) => {
         const first = await match(poolId, `${winnerOne} v ${loserOne}`, { players: pick(winnerOne, loserOne), rounds: [12] });
         const second = await match(poolId, `${winnerTwo} v ${loserTwo}`, { players: pick(winnerTwo, loserTwo), rounds: [12] });
-        await route('phase_group', poolId, [[1, target.id, 1], [2, target.id, 2]]);
+        await route('phase_group', poolId, [[1, firstTarget.id, 1], [2, secondTarget.id, firstTarget === secondTarget ? 2 : 1]]);
         await play(first.id, players, { [first.countedIds[0]]: { [winnerOne]: 97.0, [loserOne]: 94.0 } });
         await play(second.id, players, { [second.countedIds[0]]: { [winnerTwo]: 96.5, [loserTwo]: 93.5 } });
         await commit(first.id);
@@ -459,15 +469,15 @@ async function buildCases(tournamentId) {
     };
 
     const unseededPool = poolCases.poolId;
-    await twoMatchPool(unseededPool, [l1, c[8], l2, c[9]], dest.D);
+    await twoMatchPool(unseededPool, [l1, c[8], l2, c[9]], [dest.D, dest.I]);
 
     const reopenPool = await pool(poolCases.id, 'Reopen me');
-    const reopenMatches = await twoMatchPool(reopenPool, [c[0], c[2], c[1], c[3]], dest.E);
+    const reopenMatches = await twoMatchPool(reopenPool, [c[0], c[2], c[1], c[3]], [dest.E, dest.G]);
     await call('POST', `/phase-groups/${reopenPool}/tiebreaks`, { playerIds: [players[c[0]].playerId, players[c[1]].playerId], algorithm: 'DivisionSeed' });
 
+    // Both winners go into Destination F, so the pool advances without a tiebreak.
     const blockedPool = await pool(poolCases.id, 'Reopen blocked');
-    const blockedMatches = await twoMatchPool(blockedPool, [c[4], c[6], c[5], c[7]], dest.F);
-    await call('POST', `/phase-groups/${blockedPool}/tiebreaks`, { playerIds: [players[c[4]].playerId, players[c[5]].playerId], algorithm: 'DivisionSeed' });
+    const blockedMatches = await twoMatchPool(blockedPool, [c[4], c[6], c[5], c[7]], [dest.F, dest.F]);
     await play(dest.F.id, players, { [dest.F.countedIds[0]]: { [c[4]]: 95.0, [c[5]]: 96.0 } });
     await commit(dest.F.id);
 
@@ -555,11 +565,12 @@ async function main() {
     console.log('  Tie that changes nothing: 3–3 on points, no routes, ordered by average without blocking.');
     console.log('  Average decides: 1st–2nd lead apart; Match average wins it; the 99.90 warm-up must not count.');
     console.log('  Failed throughout: two players failed every song, tie for 3rd–4th; Match average cannot help, Division seed can.');
+    console.log('  Tie into the same match: 1st–2nd tied, both go to Destination H; ready to commit, ordered by average.');
     console.log('  Warm-up not played by all: ready to commit with two warm-up scores missing.');
     console.log('  Turn round 1 into a warm-up: tie settled by Match average; uncount round 1 and the attempt is invalidated.');
     console.log(`  Pool cases / Unseeded tie: ${cases.late.join(' and ')} have no seed; Division seed cannot separate them.`);
-    console.log('  Pool cases / Reopen me: advanced into Destination E by seed; reopen one of its matches.');
-    console.log('  Pool cases / Reopen blocked: advanced and Destination F committed; reopening must be refused.');
+    console.log('  Pool cases / Reopen me: winners tied for Destinations E and G, split by seed and advanced; reopen one of its matches.');
+    console.log('  Pool cases / Reopen blocked: winners tied into Destination F, advanced with no tiebreak, F committed; reopening must be refused.');
     console.log('');
     console.log('Schedules: Cab 1 waits on the Elite pool tie, Cab 2 on the Master Loser Bracket tie.');
 }
