@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useLocation, Link } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useAuthContext } from "@/features/auth/model/AuthContext";
 import { btnPrimary } from "@/styles/buttonStyles";
 
@@ -83,12 +83,6 @@ export default function LoginPage() {
           {loading ? "Logging in..." : "Login"}
         </button>
       </form>
-      <p className="mt-4 text-sm text-ui-text-soft">
-        Don't have an account?{" "}
-        <Link to="/register" className="text-ui-text-soft hover:underline">
-          Register
-        </Link>
-      </p>
     </div>
   );
 }

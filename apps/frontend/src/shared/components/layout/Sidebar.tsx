@@ -111,7 +111,7 @@ export default function Sidebar({
               active={location.pathname === "/login" || location.pathname === "/register"}
               onClick={onNavigate}
             >
-              Login / Register
+              Login
             </SidebarLink>
           )}
         </div>

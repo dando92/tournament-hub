@@ -1,4 +1,5 @@
 process.env.JWT_SECRET = 'e2e-test-secret';
+process.env.REGISTRATION_OPEN = 'true';
 process.env.STARTGG_API_URL =
   'http://127.0.0.1:1/startgg-not-available-in-this-suite';
 process.env.LOCAL_FIXTURE_SYNCSTART_URL = '';

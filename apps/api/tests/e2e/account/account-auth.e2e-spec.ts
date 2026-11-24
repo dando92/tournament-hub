@@ -80,6 +80,18 @@ describe('Account and authentication (e2e)', () => {
       .expect(422);
   });
 
+  it('refuses every sign-up while registration is closed', async () => {
+    process.env.REGISTRATION_OPEN = 'false';
+    try {
+      await request(app.getHttpServer())
+        .post('/user')
+        .send({ ...credentials, username: 'closed-door', email: 'closed-door@example.test', playerName: 'Closed Door' })
+        .expect(403);
+    } finally {
+      process.env.REGISTRATION_OPEN = 'true';
+    }
+  });
+
   it('rejects invalid credentials and returns the signed-in account projections', async () => {
     await request(app.getHttpServer())
       .post('/auth/login')
