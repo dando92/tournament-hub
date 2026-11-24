@@ -309,6 +309,18 @@ export async function deletePoolTiebreak(phaseGroupId: number, tiebreakId: numbe
   await axios.delete(`phase-groups/${phaseGroupId}/tiebreaks/${tiebreakId}`);
 }
 
+export async function reopenPoolResult(phaseGroupId: number): Promise<void> {
+  try {
+    await axios.delete(`phase-groups/${phaseGroupId}/result`);
+  } catch (error) {
+    const response = (error as { response?: { data?: { code?: string; message?: string } } })?.response;
+    if (response?.data?.code === "ADVANCEMENT_ROLLBACK_BLOCKED_BY_TARGET_PROGRESS") {
+      throw new AdvancementRollbackBlockedError(response.data.message ?? "An affected advancement target already has scores or a committed result.");
+    }
+    throw error;
+  }
+}
+
 export async function upsertPoolTiebreakPoints(phaseGroupId: number, tiebreakId: number, playerId: number, points: number): Promise<void> {
   await axios.put(`phase-groups/${phaseGroupId}/tiebreaks/${tiebreakId}/points/${playerId}`, { points });
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { faMinus, faPlus, faRotateLeft } from "@fortawesome/free-solid-svg-icons";
 
 import { usePoolStandings } from "@/features/match/model/usePoolStandings";
 import { canBreakTie, formatAutomaticValue, tiebreakLabel } from "@/features/match/model/tiebreaks";
@@ -8,7 +8,7 @@ import TiebreakModal from "@/features/match/ui/TiebreakModal";
 import DeleteConfirmButton from "@/shared/components/ui/DeleteConfirmButton";
 import StatusIcon from "@/shared/components/ui/StatusIcon";
 import type { Status } from "@/shared/components/ui/status";
-import { btnPrimary } from "@/styles/buttonStyles";
+import { btnPrimary, btnSecondary } from "@/styles/buttonStyles";
 
 type PoolStandingsTableProps = {
   phaseGroupId: number;
@@ -40,6 +40,8 @@ export default function PoolStandingsTable({ phaseGroupId, controls, tournamentI
   const routeOf = (placement: number | null) => standings.advancementRules.find((rule) => rule.sourcePlacement === placement);
   const tiedPlayers = new Set(standings.ambiguousTies.flatMap((tie) => tie.playerIds));
   const canBreak = controls && standings.status === "tiebreak_required" && canBreakTie(standings.ambiguousTies, standings.tiebreaks);
+  // Only a tiebreak can be redone here; a different result needs one of its matches reopened.
+  const canReopen = controls && standings.status === "completed" && standings.tiebreaks.some((tiebreak) => !tiebreak.invalidated);
 
   return (
     <div className="flex flex-col gap-2">
@@ -54,6 +56,17 @@ export default function PoolStandingsTable({ phaseGroupId, controls, tournamentI
         <div className="flex flex-wrap items-center gap-2">
           <StatusIcon status={status.status} className="h-3.5 w-3.5" />
           <span className="text-sm font-semibold text-ui-text">{status.label}</span>
+          {canReopen && (
+            <button
+              type="button"
+              className={`${btnSecondary} ml-auto text-sm`}
+              title="Send the advanced players back and redo the pool tiebreak"
+              onClick={() => void pool.reopenResult()}
+            >
+              <FontAwesomeIcon icon={faRotateLeft} className="mr-2 text-xs" />
+              Re-open pool
+            </button>
+          )}
         </div>
       )}
 

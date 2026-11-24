@@ -40,6 +40,13 @@ export class AdvancementRunner {
         await this.reopenPool(match.phaseGroupId);
     }
 
+    // Its matches stay committed, so the pool lands back on the tie its
+    // invalidated tiebreaks had settled and waits for a new attempt.
+    async reopenPoolResult(phaseGroupId: number): Promise<void> {
+        await this.reopenPool(phaseGroupId);
+        await this.resolvePool(phaseGroupId);
+    }
+
     // Freezes and advances a pool whose result is ready; a pool held by a tie
     // records it and waits for a pool tiebreak.
     async resolvePool(phaseGroupId: number): Promise<void> {

@@ -114,6 +114,10 @@ export class PhaseGroupAggregate {
         return this.phaseGroup.tiebreaks ?? [];
     }
 
+    get isDecidedByTiebreak(): boolean {
+        return this.isFrozen && this.tiebreaks.some((tiebreak) => !tiebreak.invalidated);
+    }
+
     get resultState(): MatchResultStateDto {
         if (this.phaseGroup.result) {
             return { status: 'completed', entries: this.phaseGroup.result, ambiguousTies: [] };

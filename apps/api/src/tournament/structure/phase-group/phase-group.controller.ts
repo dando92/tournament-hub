@@ -42,6 +42,13 @@ export class PhaseGroupsController {
         await this.commands.update(Number(id), dto);
     }
 
+    @Delete('phase-groups/:id/result')
+    @HttpCode(HttpStatus.NO_CONTENT)
+    @RequireOpenTournament({ entity: 'phase-group', location: 'params', field: 'id' })
+    async reopenResult(@Param('id') id: number): Promise<void> {
+        await this.commands.reopenResult(Number(id));
+    }
+
     @Delete('phase-groups/:id')
     @HttpCode(HttpStatus.NO_CONTENT)
     @RequireOpenTournament({ entity: 'phase-group', location: 'params', field: 'id' })

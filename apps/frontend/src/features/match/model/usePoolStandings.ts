@@ -34,5 +34,17 @@ export function usePoolStandings(phaseGroupId: number | null, enabled = true) {
       run(() => MatchesApi.deletePoolTiebreak(phaseGroupId!, tiebreakId), "Error removing the pool tiebreak."),
     saveTiebreakPoints: (tiebreakId: number, playerId: number, points: number) =>
       run(() => MatchesApi.upsertPoolTiebreakPoints(phaseGroupId!, tiebreakId, playerId, points), "Error saving the pool tiebreak points."),
+    reopenResult: () =>
+      run(async () => {
+        try {
+          await MatchesApi.reopenPoolResult(phaseGroupId!);
+        } catch (error) {
+          if (error instanceof MatchesApi.AdvancementRollbackBlockedError) {
+            report(error.message);
+            return;
+          }
+          throw error;
+        }
+      }, "Error re-opening the pool."),
   };
 }

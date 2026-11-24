@@ -3,6 +3,7 @@ import { DataSource } from "typeorm";
 import { AdvancementRule, Entrant } from "@tournament-hub/persistence";
 
 import { MatchAggregate } from "@match/match.aggregate";
+import { PhaseGroupAggregate } from "@tournament/structure/phase-group/phase-group.aggregate";
 import { PhaseGroupStore } from "@tournament/structure/phase-group/phase-group.store";
 import { AdvancementRuleStore } from "./advancement-rule.store";
 
@@ -76,7 +77,14 @@ export class AdvancementRollbackGuard {
     ) {}
 
     async assertMatchCanReopen(source: MatchAggregate): Promise<void> {
-        const impacts = await this.impactsOf(source);
+        await this.assertNotBlocked(await this.impactsOf(source), { sourceMatchId: source.id });
+    }
+
+    async assertPoolCanReopen(source: PhaseGroupAggregate): Promise<void> {
+        await this.assertNotBlocked(await this.impactsFromRules("phase_group", source.id, source.placements), { sourcePhaseGroupId: source.id });
+    }
+
+    private async assertNotBlocked(impacts: Impact[], source: { sourceMatchId: number } | { sourcePhaseGroupId: number }): Promise<void> {
         const blockers = [...(await this.blockingMatches(impacts)), ...(await this.blockingPhaseGroups(impacts))];
         if (blockers.length === 0) {
             return;
@@ -85,7 +93,7 @@ export class AdvancementRollbackGuard {
         throw new ConflictException({
             code: "ADVANCEMENT_ROLLBACK_BLOCKED_BY_TARGET_PROGRESS",
             message: "The result cannot be reopened because an affected advancement target already has scores or a committed result",
-            sourceMatchId: source.id,
+            ...source,
             blockingTargets: blockers,
         });
     }

@@ -1,4 +1,4 @@
-import { AdvancementRule, Entrant, Match, MatchResult, Phase, PhaseGroup, PhaseGroupEntrant, Player } from '@tournament-hub/persistence';
+import { AdvancementRule, Entrant, Match, MatchResult, Phase, PhaseGroup, PhaseGroupEntrant, Player, Tiebreak } from '@tournament-hub/persistence';
 import { UiUpdatePublisher } from '@tournament/shared/ui-update.publisher';
 import { AdvancementRuleStore } from '@tournament/structure/advancement/advancement-rule.store';
 import { PhaseGroupAggregate } from '@tournament/structure/phase-group/phase-group.aggregate';
@@ -224,6 +224,46 @@ describe('AdvancementRunner', () => {
     expect(savedPool(30).state).toBe('active');
     expect(savedPool(30).result).toBeNull();
     expect(savedPool(30).entrants[0].status).toBe('active');
+  });
+
+  it('reopens a pool decided by a tiebreak back onto the tie it settled', async () => {
+    const [first, second, third, fourth] = [entrant(1, 101), entrant(2, 102), entrant(3, 103), entrant(4, 104)];
+    const matches = [
+      completedMatch(10, [first, third], [{ playerId: 101, points: 2 }, { playerId: 103, points: 1 }]),
+      completedMatch(11, [second, fourth], [{ playerId: 102, points: 2 }, { playerId: 104, points: 1 }]),
+    ];
+    const poolRules = [
+      rule({ id: 60, sourceKind: 'phase_group', sourceId: 30, sourcePlacement: 1, targetId: 20 }),
+      rule({ id: 61, sourceKind: 'phase_group', sourceId: 30, sourcePlacement: 2, targetId: 21 }),
+    ];
+    advancementRuleService.findBySource.mockImplementation((sourceKind: string) => Promise.resolve(sourceKind === 'phase_group' ? poolRules : []));
+    const targets = new Map([[20, [first]], [21, [second]]]);
+    matchStore.load.mockImplementation(async (id: number) => MatchAggregate.of({ id, entrants: targets.get(id), phaseGroup: { id: 31 } } as Match));
+    const decided = PhaseGroupAggregate.of(pool(30, matches, [seat(1, 1), seat(2, 2), seat(3, 3), seat(4, 4)]).entity, poolRules);
+    decided.entity.result = [
+      { playerId: 101, points: 2, placement: 1 },
+      { playerId: 102, points: 2, placement: 2 },
+      { playerId: 103, points: 1, placement: 3 },
+      { playerId: 104, points: 1, placement: 3 },
+    ];
+    decided.entity.state = 'completed';
+    decided.entity.tiebreaks = [{
+      id: 7,
+      sequence: 1,
+      invalidated: false,
+      algorithm: null,
+      song: null,
+      standings: [{ player: { id: 101 }, value: 2 }, { player: { id: 102 }, value: 1 }],
+    } as unknown as Tiebreak];
+    poolsAre(decided);
+
+    await manager.reopenPoolResult(30);
+
+    expect(savedEntrantIds(0)).toEqual([]);
+    expect(savedEntrantIds(1)).toEqual([]);
+    expect(savedPool(30).result).toBeNull();
+    expect(savedPool(30).tiebreaks[0].invalidated).toBe(true);
+    expect(savedPool(30).state).toBe('tiebreak_required');
   });
 
   it('loads a target pool once however many rules point at it', async () => {
