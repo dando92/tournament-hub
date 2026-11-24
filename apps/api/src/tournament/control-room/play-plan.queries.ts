@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 
-import type { PlayPlanLaneDto } from '@tournament/control-room/play-plan.contract';
+import type { PlayPlanLaneDto, PlayPlanPlayerDto, PlayPlanPoolSongDto } from '@tournament/control-room/play-plan.contract';
 
 type LaneRow = {
     scheduleId: number;
@@ -93,6 +93,24 @@ const LANES_OF_TOURNAMENT = `
     ORDER BY    l."scheduleId"
 `;
 
+const SONGS_OF_TOURNAMENT = `
+    SELECT      so."id"    AS "songId",
+                so."title" AS "title"
+    FROM        "song" so
+    WHERE       so."tournamentId" = $1
+    ORDER BY    so."id"
+`;
+
+const PLAYERS_OF_TOURNAMENT = `
+    SELECT DISTINCT
+                pl."id"         AS "id",
+                pl."playerName" AS "name"
+    FROM        "participant" pa
+    JOIN        "player" pl ON pl."id" = pa."playerId"
+    WHERE       pa."tournamentId" = $1
+    ORDER BY    pl."id"
+`;
+
 @Injectable()
 export class PlayPlanQueries {
     constructor(
@@ -110,5 +128,13 @@ export class PlayPlanQueries {
                 ? { id: `match:${row.matchId}`, name: row.matchName ?? '', players: row.players ?? [], songs: row.songs ?? [] }
                 : null,
         }));
+    }
+
+    songsOf(tournamentId: number): Promise<PlayPlanPoolSongDto[]> {
+        return this.dataSource.query(SONGS_OF_TOURNAMENT, [tournamentId]);
+    }
+
+    playersOf(tournamentId: number): Promise<PlayPlanPlayerDto[]> {
+        return this.dataSource.query(PLAYERS_OF_TOURNAMENT, [tournamentId]);
     }
 }

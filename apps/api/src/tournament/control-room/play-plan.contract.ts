@@ -30,9 +30,17 @@ export type PlayPlanLaneDto = {
     current: PlayPlanMatchDto | null;
 };
 
+export type PlayPlanPoolSongDto = {
+    songId: number;
+    title: string;
+};
+
 export type PlayPlanDto = {
     version: string;
     lanes: PlayPlanLaneDto[];
+    // Every song and every registered player of the tournament, so a run can be reported outside the current match.
+    songs: PlayPlanPoolSongDto[];
+    players: PlayPlanPlayerDto[];
 };
 
 export type ReportedRunDto = {

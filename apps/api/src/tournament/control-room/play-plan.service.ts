@@ -42,16 +42,17 @@ export class PlayPlanService {
             return cached;
         }
 
-        const plan: PlayPlanDto = { version: String(version), lanes: await this.lanes.lanesOf(tournamentId) };
-        const built = { version, etag: `"${hashOf(plan.lanes)}"`, plan };
+        const [lanes, songs, players] = await Promise.all([this.lanes.lanesOf(tournamentId), this.lanes.songsOf(tournamentId), this.lanes.playersOf(tournamentId)]);
+        const plan: PlayPlanDto = { version: String(version), lanes, songs, players };
+        const built = { version, etag: `"${hashOf(plan)}"`, plan };
         this.cache.set(tournamentId, built);
 
         return built;
     }
 }
 
-function hashOf(lanes: PlayPlanDto['lanes']): string {
-    return createHash('sha256').update(JSON.stringify(lanes)).digest('hex').slice(0, 32);
+function hashOf({ lanes, songs, players }: PlayPlanDto): string {
+    return createHash('sha256').update(JSON.stringify({ lanes, songs, players })).digest('hex').slice(0, 32);
 }
 
 function matches(ifNoneMatch: string, etag: string): boolean {
