@@ -165,7 +165,10 @@ export default function StructurePage() {
                         onClick={() => (hasStartggApiKey ? tree.openDialog({ kind: "startggImport" }) : setImportNotice(true))}
                         className={`${btnSecondary} text-xs`}
                     >
-                        Import…
+                        Import from start.gg…
+                    </button>
+                    <button type="button" onClick={() => tree.openDialog({ kind: "jsonImport" })} className={`${btnSecondary} text-xs`}>
+                        Import JSON…
                     </button>
                     <button type="button" disabled={page.changes === 0} onClick={() => void page.discard()} className={`${btnSecondary} text-xs`}>
                         Discard

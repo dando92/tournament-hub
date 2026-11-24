@@ -3,6 +3,7 @@ import CreatePhaseModal from "@/features/division/ui/CreatePhaseModal";
 import CreatePoolModal from "@/features/division/ui/CreatePoolModal";
 import GenerateBracketModal from "@/features/division/ui/GenerateBracketModal";
 import StartggImportModal from "@/features/tournament/ui/StartggImportModal";
+import JsonImportModal from "@/features/tournament/ui/JsonImportModal";
 import RenameModal from "@/shared/components/ui/RenameModal";
 import { useTournamentTree } from "@/features/tournament/model/TournamentTreeContext";
 import { useTournamentStructureDialogs } from "@/features/tournament/model/useTournamentStructureDialogs";
@@ -61,6 +62,20 @@ export default function TournamentStructureModals() {
           await tree.refreshTree();
           tree.expandNode(treeNodeKey("division", divisionId));
           navigate(divisionPath(importedTournamentId, divisionId));
+        }}
+      />
+
+      <JsonImportModal
+        open={dialog.kind === "jsonImport"}
+        onClose={closeDialog}
+        tournamentId={tournamentId ?? undefined}
+        tournamentName={tournamentName}
+        onImported={async ({ tournamentId: importedTournamentId, divisionId }) => {
+          await tree.refreshTree();
+          if (divisionId) {
+            tree.expandNode(treeNodeKey("division", divisionId));
+            navigate(divisionPath(importedTournamentId, divisionId));
+          }
         }}
       />
 

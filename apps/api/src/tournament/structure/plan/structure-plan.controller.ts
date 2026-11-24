@@ -18,4 +18,13 @@ export class StructurePlanController {
     ): Promise<StructurePlanAppliedDto> {
         return this.plans.apply(Number(tournamentId), dto);
     }
+
+    @Post('imports')
+    @RequireOpenTournament({ entity: 'tournament', location: 'params', field: 'tournamentId' })
+    async import(
+        @Param('tournamentId') tournamentId: number,
+        @Body(new ValidationPipe()) dto: ApplyStructurePlanDto,
+    ): Promise<StructurePlanAppliedDto> {
+        return this.plans.import(Number(tournamentId), dto);
+    }
 }

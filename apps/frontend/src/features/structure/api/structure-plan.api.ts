@@ -6,3 +6,9 @@ export async function applyStructurePlan(tournamentId: number, plan: StructurePl
 
   return response.data;
 }
+
+export async function importStructurePlan(tournamentId: number, plan: StructurePlan): Promise<StructurePlanAppliedDto> {
+  const response = await axios.post<StructurePlanAppliedDto>(`tournaments/${tournamentId}/structure/imports`, { ...plan, tournamentId });
+
+  return response.data;
+}

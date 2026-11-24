@@ -26,6 +26,7 @@ export type StructureDialog =
   | { kind: "createPool"; phaseId: number }
   | { kind: "generateBracket"; divisionId?: number; phaseId?: number }
   | { kind: "startggImport" }
+  | { kind: "jsonImport" }
   | { kind: "rename"; noun: string; currentName: string; apply: (name: string) => Promise<void> };
 
 type TournamentTreeContextValue = {
