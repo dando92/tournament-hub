@@ -9,13 +9,19 @@ import {
     type ExternalMappingExternalType,
     type ExternalMappingLocalType,
     Match,
+    Participant,
     Phase,
     PhaseGroup,
+    Player,
     Round,
     Song,
     Tournament,
 } from '@tournament-hub/persistence';
-import { DataSource, EntityManager, type EntityTarget, In } from 'typeorm';
+import { DataSource, EntityManager, type EntityTarget, In, Raw } from 'typeorm';
+
+import { normalizePlayerName } from '@tournament/catalog/player.store';
+import { TournamentAggregate } from '@tournament/management/tournament.aggregate';
+import { DivisionAggregate } from '@tournament/structure/division/division.aggregate';
 
 export type AppliedPlan = {
     rowIdByLocalId: Record<string, number>;
@@ -43,55 +49,110 @@ export class StructurePlanStore {
     constructor(private readonly dataSource: DataSource) {}
 
     async apply(tournamentId: number, plan: StructurePlan, ordered: PlanNode[]): Promise<AppliedPlan> {
-        return this.dataSource.transaction(async (manager) => {
-            const tournament = await manager.findOneBy(Tournament, { id: tournamentId });
-            if (!tournament) {
-                throw new NotFoundException(`Tournament ${tournamentId} not found`);
+        return this.dataSource.transaction((manager) => this.write(manager, tournamentId, plan, ordered));
+    }
+
+    // The structure, its players, their seeding and their seats, or nothing.
+    async import(tournamentId: number, plan: StructurePlan, ordered: PlanNode[]): Promise<AppliedPlan> {
+        return this.dataSource.transaction((manager) => this.write(manager, tournamentId, plan, ordered, (rowIds) => this.admit(manager, tournamentId, plan, rowIds)));
+    }
+
+    private async write(
+        manager: EntityManager, tournamentId: number, plan: StructurePlan, ordered: PlanNode[],
+        admit?: (rowIdByLocalId: Record<string, number>) => Promise<void>,
+    ): Promise<AppliedPlan> {
+        const tournament = await manager.findOneBy(Tournament, { id: tournamentId });
+        if (!tournament) {
+            throw new NotFoundException(`Tournament ${tournamentId} not found`);
+        }
+
+        const rowIdByLocalId: Record<string, number> = {};
+        const divisionIds = new Set<number>();
+        const created: PlanNode[] = [];
+        const removed: PlanNode[] = [];
+
+        for (const node of ordered) {
+            if (node.action === 'skip') {
+                continue;
+            }
+            if (node.action === 'remove') {
+                rowIdByLocalId[node.localId] = await this.assertLinkable(manager, node, tournamentId);
+                removed.push(node);
+                continue;
+            }
+            if (node.action === 'link') {
+                rowIdByLocalId[node.localId] = await this.assertLinkable(manager, node, tournamentId);
+                await this.rename(manager, node, rowIdByLocalId[node.localId]);
+                continue;
             }
 
-            const rowIdByLocalId: Record<string, number> = {};
-            const divisionIds = new Set<number>();
-            const created: PlanNode[] = [];
-            const removed: PlanNode[] = [];
+            rowIdByLocalId[node.localId] = await this.create(manager, node, rowIdByLocalId, tournament);
+            created.push(node);
+        }
 
-            for (const node of ordered) {
-                if (node.action === 'skip') {
-                    continue;
-                }
-                if (node.action === 'remove') {
-                    rowIdByLocalId[node.localId] = await this.assertLinkable(manager, node, tournamentId);
-                    removed.push(node);
-                    continue;
-                }
-                if (node.action === 'link') {
-                    rowIdByLocalId[node.localId] = await this.assertLinkable(manager, node, tournamentId);
-                    await this.rename(manager, node, rowIdByLocalId[node.localId]);
-                    continue;
-                }
-
-                rowIdByLocalId[node.localId] = await this.create(manager, node, rowIdByLocalId, tournament);
-                created.push(node);
+        for (const node of ordered) {
+            const divisionId = await this.divisionOf(manager, node, rowIdByLocalId);
+            if (divisionId) {
+                divisionIds.add(divisionId);
             }
+        }
 
-            for (const node of ordered) {
-                const divisionId = await this.divisionOf(manager, node, rowIdByLocalId);
-                if (divisionId) {
-                    divisionIds.add(divisionId);
-                }
-            }
+        await this.removeRows(manager, removed, rowIdByLocalId);
+        await this.clearSlots(manager, plan, rowIdByLocalId);
+        await this.writeRoutes(manager, plan, rowIdByLocalId);
+        await admit?.(rowIdByLocalId);
+        await this.writeMatchContents(manager, ordered, rowIdByLocalId);
+        await this.writeMappings(manager, created, rowIdByLocalId);
 
-            await this.removeRows(manager, removed, rowIdByLocalId);
-            await this.clearSlots(manager, plan, rowIdByLocalId);
-            await this.writeRoutes(manager, plan, rowIdByLocalId);
-            await this.writeMatchContents(manager, ordered, rowIdByLocalId);
-            await this.writeMappings(manager, created, rowIdByLocalId);
+        for (const divisionId of divisionIds) {
+            await manager.increment(Division, { id: divisionId }, 'structureVersion', 1);
+        }
 
-            for (const divisionId of divisionIds) {
-                await manager.increment(Division, { id: divisionId }, 'structureVersion', 1);
-            }
+        return { rowIdByLocalId, divisionIds: [...divisionIds] };
+    }
 
-            return { rowIdByLocalId, divisionIds: [...divisionIds] };
-        });
+    private async admit(manager: EntityManager, tournamentId: number, plan: StructurePlan, rowIdByLocalId: Record<string, number>): Promise<void> {
+        const nodes = plan.nodes.filter((node) => node.kind === 'entrant');
+        if (nodes.length === 0) {
+            return;
+        }
+
+        const participantByName = await this.register(manager, tournamentId, nodes.map((node) => node.name.trim()));
+        const divisionIds = [...new Set(nodes.map((node) => rowIdByLocalId[node.parentLocalId!]))];
+        const divisions = await manager.find(Division, { where: { id: In(divisionIds) }, relations: { entrants: { participants: { player: true } } }, order: { id: 'ASC' } });
+
+        for (const row of divisions) {
+            const division = DivisionAggregate.of(row);
+            const own = nodes.filter((node) => rowIdByLocalId[node.parentLocalId!] === row.id).sort((left, right) => (left.seedNum ?? Infinity) - (right.seedNum ?? Infinity));
+            const admitted = own.map((node) => division.admit(participantByName.get(normalizePlayerName(node.name))!));
+            await manager.save(Entrant, admitted);
+            own.forEach((node, index) => {
+                rowIdByLocalId[node.localId] = admitted[index].id;
+            });
+
+            division.seed(own.filter((node) => node.seedNum != null).map((node) => rowIdByLocalId[node.localId]));
+            await manager.save(Entrant, admitted);
+        }
+
+        for (const match of plan.nodes.filter((node) => node.kind === 'match' && node.entrantLocalIds?.length)) {
+            await this.seat(manager, rowIdByLocalId[match.localId], match.localId, match.entrantLocalIds!.map((localId) => rowIdByLocalId[localId]));
+        }
+    }
+
+    private async register(manager: EntityManager, tournamentId: number, names: string[]): Promise<Map<string, Participant>> {
+        const nameByKey = new Map(names.map((name) => [normalizePlayerName(name), name]));
+        const keys = [...nameByKey.keys()];
+        const known = await manager.find(Player, { where: { playerName: Raw((column) => `LOWER(TRIM(${column})) = ANY(:keys)`, { keys }) } });
+        const knownKeys = new Set(known.map((player) => normalizePlayerName(player.playerName)));
+        const missing = keys.filter((key) => !knownKeys.has(key)).map((key) => manager.create(Player, { playerName: nameByKey.get(key)! }));
+        const players = [...known, ...(await manager.save(Player, missing))];
+
+        const row = await manager.findOneOrFail(Tournament, { where: { id: tournamentId }, relations: { participants: { player: true, account: true } } });
+        const tournament = TournamentAggregate.of(row);
+        const participants = players.map((player) => tournament.register(player));
+        await manager.save(Tournament, tournament.entity);
+
+        return new Map(participants.map((participant) => [normalizePlayerName(participant.player.playerName), participant]));
     }
 
     private async assertLinkable(manager: EntityManager, node: PlanNode, tournamentId: number): Promise<number> {
@@ -234,7 +295,7 @@ export class StructurePlanStore {
                 continue;
             }
             if (node.entrantRowIds) {
-                await this.seat(manager, matchId, node);
+                await this.seat(manager, matchId, node.localId, node.entrantRowIds);
             }
             if (node.songIds?.length) {
                 await this.addRounds(manager, matchId, node.songIds, node.warmUpSongIds ?? []);
@@ -242,18 +303,18 @@ export class StructurePlanStore {
         }
     }
 
-    private async seat(manager: EntityManager, matchId: number, node: PlanNode): Promise<void> {
+    private async seat(manager: EntityManager, matchId: number, localId: string, entrantIds: number[]): Promise<void> {
         const match = await manager.findOne(Match, { where: { id: matchId }, relations: { phaseGroup: { phase: { division: true } } } });
         const divisionId = match?.phaseGroup?.phase?.division?.id;
         if (!match || !divisionId) {
-            throw new NotFoundException(`Match ${matchId}, which ${node.localId} seats, does not exist`);
+            throw new NotFoundException(`Match ${matchId}, which ${localId} seats, does not exist`);
         }
 
-        const ids = [...new Set(node.entrantRowIds!)];
+        const ids = [...new Set(entrantIds)];
         const entrants = ids.length === 0 ? [] : await manager.find(Entrant, { where: { id: In(ids) }, relations: { division: true } });
         const foreign = entrants.filter((entrant) => entrant.division?.id !== divisionId);
         if (entrants.length !== ids.length || foreign.length > 0) {
-            throw new BadRequestException(`${node.localId} seats somebody who is not an entrant of this division`);
+            throw new BadRequestException(`${localId} seats somebody who is not an entrant of this division`);
         }
 
         match.entrants = entrants;

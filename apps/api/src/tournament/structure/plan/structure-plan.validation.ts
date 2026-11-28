@@ -1,5 +1,9 @@
 import type { PlanAction, PlanNode, PlanNodeKind, StructurePlan } from '@tournament-hub/contracts';
 
+import { normalizePlayerName } from '@tournament/catalog/player.store';
+
+export const WRITABLE_KINDS: PlanNodeKind[] = ['division', 'phase', 'phaseGroup', 'match'];
+
 const PARENT_OF: Record<PlanNodeKind, PlanNodeKind | null> = {
     division: null,
     phase: 'division',
@@ -179,4 +183,34 @@ export function orderedForWriting(plan: StructurePlan): { nodes: PlanNode[]; err
     }
 
     return { nodes: ordered, errors };
+}
+
+// An import writes a new structure and names its players on entrants.
+export function importErrors(plan: StructurePlan): string[] {
+    const errors: string[] = [];
+    const nodeByLocalId = new Map(plan.nodes.map((node) => [node.localId, node]));
+    const ownerOfName = new Map<string, string>();
+
+    for (const node of plan.nodes) {
+        if (node.action !== 'create') {
+            errors.push(`${node.localId} must be created: an import writes a new structure.`);
+        }
+        if (!WRITABLE_KINDS.includes(node.kind) && node.kind !== 'entrant') {
+            errors.push(`${node.localId} is a ${node.kind}; an import names its players on entrants.`);
+        }
+        for (const localId of node.entrantLocalIds ?? []) {
+            if (nodeByLocalId.get(localId)?.kind !== 'entrant') {
+                errors.push(`${node.localId} seats ${localId}, which is not an entrant of the plan.`);
+            }
+        }
+        if (node.kind === 'entrant') {
+            const key = `${node.parentLocalId}#${normalizePlayerName(node.name ?? '')}`;
+            if (ownerOfName.has(key)) {
+                errors.push(`${node.localId} and ${ownerOfName.get(key)} are the same player in one division.`);
+            }
+            ownerOfName.set(key, node.localId);
+        }
+    }
+
+    return errors;
 }
