@@ -1,12 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, UseGuards, ValidationPipe } from '@nestjs/common';
 import { EntrantDto, PlayerRefDto } from '@tournament-hub/contracts';
-import { JwtAuthGuard } from '@auth/guards/jwt-auth.guard';
 import { PlayerQueries } from '@tournament/catalog/player.queries';
 import { BulkAddPlayersToDivisionDto } from '@tournament/catalog/player.requests';
 import { ParticipantsCommands } from '@tournament/registration/participants.commands';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
+import { TournamentWriteGuard } from '@tournament/shared/tournament-write.guard';
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller('players')
 export class PlayersController {
     constructor(
@@ -19,7 +19,6 @@ export class PlayersController {
         return this.players.all();
     }
 
-    @UseGuards(JwtAuthGuard)
     @Post(':playerId/divisions/:divisionId')
     @HttpCode(HttpStatus.NO_CONTENT)
     @RequireOpenTournament({ entity: 'division', location: 'params', field: 'divisionId' })
@@ -30,7 +29,6 @@ export class PlayersController {
         return this.registration.assignPlayerToDivision(Number(playerId), Number(divisionId));
     }
 
-    @UseGuards(JwtAuthGuard)
     @Delete(':playerId/divisions/:divisionId')
     @HttpCode(HttpStatus.NO_CONTENT)
     @RequireOpenTournament({ entity: 'division', location: 'params', field: 'divisionId' })
@@ -41,7 +39,6 @@ export class PlayersController {
         return this.registration.removePlayerFromDivision(Number(playerId), Number(divisionId));
     }
 
-    @UseGuards(JwtAuthGuard)
     @Post('divisions/:divisionId/bulk')
     @RequireOpenTournament({ entity: 'division', location: 'params', field: 'divisionId' })
     async bulkAddToDivision(

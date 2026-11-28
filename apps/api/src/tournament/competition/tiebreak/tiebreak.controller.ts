@@ -6,8 +6,9 @@ import { MatchTiebreakCommands } from "@tournament/competition/tiebreak/match-ti
 import { PoolTiebreakCommands } from "@tournament/competition/tiebreak/pool-tiebreak.commands";
 import { CreateTiebreakDto } from "@tournament/competition/tiebreak/tiebreak.requests";
 import { RequireOpenTournament, TournamentOpenGuard } from "@tournament/shared/tournament-open.guard";
+import { TournamentWriteGuard } from "@tournament/shared/tournament-write.guard";
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller("matches/:matchId/tiebreaks")
 export class TiebreakController {
     constructor(private readonly tiebreaks: MatchTiebreakCommands) {}
@@ -57,7 +58,7 @@ export class TiebreakController {
     }
 }
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller("phase-groups/:phaseGroupId/tiebreaks")
 export class PoolTiebreakController {
     constructor(private readonly tiebreaks: PoolTiebreakCommands) {}

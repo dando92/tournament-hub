@@ -14,6 +14,7 @@ import {
   getTestDatabaseName,
   resetMigratedTestDatabase,
 } from '../../support/postgres-test-database';
+import { asAdmin } from '../../support/authenticated-request';
 
 const database = getTestDatabaseName('phase_group_writes');
 
@@ -44,7 +45,7 @@ describe('Phase group writes (e2e)', () => {
   }
 
   async function createMatch(phaseGroupId: number, entrantIds: number[]): Promise<number> {
-    const match = await request(app.getHttpServer())
+    const match = await asAdmin(app)
       .post('/matches')
       .send({ name: 'Set 1', phaseGroupId, scoringSystem: 'PlacementPointsWithFailZero', entrantIds })
       .expect(201);
@@ -82,50 +83,50 @@ describe('Phase group writes (e2e)', () => {
       playerName: 'Phase Group Writes Owner',
     };
 
-    await request(app.getHttpServer()).post('/user').send(credentials).expect(201);
+    await asAdmin(app).post('/user').send(credentials).expect(201);
     const account = await accountRepository.findOneByOrFail({ username: credentials.username });
     account.isTournamentCreator = true;
     await accountRepository.save(account);
 
-    const login = await request(app.getHttpServer())
+    const login = await asAdmin(app)
       .post('/auth/login')
       .send({ username: credentials.username, password: credentials.password })
       .expect(201);
     accessToken = login.body.access_token;
 
-    const tournament = await request(app.getHttpServer())
+    const tournament = await asAdmin(app)
       .post('/tournaments')
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Phase Group Writes Tournament' })
       .expect(201);
     tournamentId = tournament.body.id;
 
-    const division = await request(app.getHttpServer())
+    const division = await asAdmin(app)
       .post('/divisions')
       .send({ name: 'Main Division', tournamentId })
       .expect(201);
     divisionId = division.body.id;
 
     for (const playerName of ['Ann', 'Bob']) {
-      const participant = await request(app.getHttpServer())
+      const participant = await asAdmin(app)
         .post(`/tournaments/${tournamentId}/participants`)
         .set('Authorization', `Bearer ${accessToken}`)
         .send({ playerName })
         .expect(201);
-      const admitted = await request(app.getHttpServer())
+      const admitted = await asAdmin(app)
         .post(`/divisions/${divisionId}/participants`)
         .send({ participantIds: [participant.body.id] })
         .expect(201);
       entrantIdByName.set(playerName, admitted.body[0].id);
     }
 
-    const phase = await request(app.getHttpServer())
+    const phase = await asAdmin(app)
       .post('/phases')
       .send({ name: 'Qualifiers', divisionId })
       .expect(201);
     phaseId = phase.body.id;
 
-    const pools = await request(app.getHttpServer()).get(`/divisions/${divisionId}/summary`).expect(200);
+    const pools = await asAdmin(app).get(`/divisions/${divisionId}/summary`).expect(200);
     defaultPoolId = pools.body.phases[0].phaseGroups[0].id;
   });
 
@@ -136,7 +137,7 @@ describe('Phase group writes (e2e)', () => {
 
   it('announces the phase and the pool when one is created, and answers with its id', async () => {
     const events = await announcedBy(() =>
-      request(app.getHttpServer()).post(`/phases/${phaseId}/phase-groups`).send({}).expect(201),
+      asAdmin(app).post(`/phases/${phaseId}/phase-groups`).send({}).expect(201),
     );
 
     expect(events.map((event) => event.type)).toEqual(['ui.phase-changed', 'ui.phase-group-changed']);
@@ -145,9 +146,9 @@ describe('Phase group writes (e2e)', () => {
   });
 
   it('numbers a new pool after the ones its phase already holds', async () => {
-    const created = await request(app.getHttpServer()).post(`/phases/${phaseId}/phase-groups`).send({}).expect(201);
+    const created = await asAdmin(app).post(`/phases/${phaseId}/phase-groups`).send({}).expect(201);
 
-    const summary = await request(app.getHttpServer()).get(`/divisions/${divisionId}/summary`).expect(200);
+    const summary = await asAdmin(app).get(`/divisions/${divisionId}/summary`).expect(200);
     const pool = summary.body.phases
       .flatMap((phase: { phaseGroups: Array<{ id: number; displayIdentifier: string }> }) => phase.phaseGroups)
       .find((candidate: { id: number }) => candidate.id === created.body.id);
@@ -158,7 +159,7 @@ describe('Phase group writes (e2e)', () => {
 
   it('announces the phase and the pool when one is renamed', async () => {
     const events = await announcedBy(() =>
-      request(app.getHttpServer()).patch(`/phase-groups/${defaultPoolId}`).send({ name: 'Pool A' }).expect(204),
+      asAdmin(app).patch(`/phase-groups/${defaultPoolId}`).send({ name: 'Pool A' }).expect(204),
     );
 
     expect(events.map((event) => event.type)).toEqual(['ui.phase-changed', 'ui.phase-group-changed']);
@@ -166,32 +167,32 @@ describe('Phase group writes (e2e)', () => {
   });
 
   it('announces the phase when a pool is deleted, and refuses a second delete of the same one', async () => {
-    const created = await request(app.getHttpServer()).post(`/phases/${phaseId}/phase-groups`).send({}).expect(201);
+    const created = await asAdmin(app).post(`/phases/${phaseId}/phase-groups`).send({}).expect(201);
 
     const events = await announcedBy(() =>
-      request(app.getHttpServer()).delete(`/phase-groups/${created.body.id}`).expect(204),
+      asAdmin(app).delete(`/phase-groups/${created.body.id}`).expect(204),
     );
     expect(events.map((event) => event.type)).toEqual(['ui.phase-changed']);
 
     const again = await announcedBy(() =>
-      request(app.getHttpServer()).delete(`/phase-groups/${created.body.id}`).expect(404),
+      asAdmin(app).delete(`/phase-groups/${created.body.id}`).expect(404),
     );
     expect(again).toEqual([]);
   });
 
   it('refuses to leave a phase without a pool', async () => {
-    const lonely = await request(app.getHttpServer())
+    const lonely = await asAdmin(app)
       .post('/phases')
       .send({ name: 'Top Cut', divisionId })
       .expect(201);
 
-    const summary = await request(app.getHttpServer()).get(`/divisions/${divisionId}/summary`).expect(200);
+    const summary = await asAdmin(app).get(`/divisions/${divisionId}/summary`).expect(200);
     const phase = summary.body.phases.find((candidate: { id: number }) => candidate.id === lonely.body.id);
     expect(phase.phaseGroups).toHaveLength(1);
 
-    await request(app.getHttpServer()).delete(`/phase-groups/${phase.phaseGroups[0].id}`).expect(400);
+    await asAdmin(app).delete(`/phase-groups/${phase.phaseGroups[0].id}`).expect(400);
 
-    const after = await request(app.getHttpServer()).get(`/divisions/${divisionId}/summary`).expect(200);
+    const after = await asAdmin(app).get(`/divisions/${divisionId}/summary`).expect(200);
     expect(
       after.body.phases.find((candidate: { id: number }) => candidate.id === lonely.body.id).phaseGroups,
     ).toHaveLength(1);
@@ -205,13 +206,13 @@ describe('Phase group writes (e2e)', () => {
       expect.objectContaining({ seedNum: null, slot: null, status: 'active', entrant: expect.objectContaining({ name: 'Ann' }) }),
     ]);
 
-    await request(app.getHttpServer()).delete(`/matches/${matchId}`).expect(204);
+    await asAdmin(app).delete(`/matches/${matchId}`).expect(204);
     expect(await seats(defaultPoolId)).toEqual([]);
   });
 
   it('creating a match in a pool announces the pool and writes nothing into it', async () => {
     const events = await announcedBy(() =>
-      request(app.getHttpServer())
+      asAdmin(app)
         .post('/matches')
         .send({
           name: 'Set 2',
@@ -230,7 +231,7 @@ describe('Phase group writes (e2e)', () => {
   });
 
   it('seats the entrants a generated bracket puts in a pool', async () => {
-    const generated = await request(app.getHttpServer())
+    const generated = await asAdmin(app)
       .post(`/divisions/${divisionId}/generate-bracket`)
       .send({ bracketType: 'SingleElimination', phaseName: 'Finals', playerPerMatch: 2 })
       .expect(201);
@@ -244,10 +245,10 @@ describe('Phase group writes (e2e)', () => {
 
   it('announces the pool a rule leaves, whether the rule leaves a match or the pool itself', async () => {
     const sourceMatchId = await createMatch(defaultPoolId, [entrantIdByName.get('Ann')]);
-    const targetPool = await request(app.getHttpServer()).post(`/phases/${phaseId}/phase-groups`).send({}).expect(201);
+    const targetPool = await asAdmin(app).post(`/phases/${phaseId}/phase-groups`).send({}).expect(201);
 
     const fromMatch = await announcedBy(() =>
-      request(app.getHttpServer())
+      asAdmin(app)
         .put(`/advancement-rules/sources/match/${sourceMatchId}`)
         .send({ rules: [{ sourcePlacement: 1, targetKind: 'phase_group', targetId: targetPool.body.id, targetSlot: 1 }] })
         .expect(204),
@@ -256,7 +257,7 @@ describe('Phase group writes (e2e)', () => {
     expect(fromMatch[0].payload).toEqual({ tournamentId, divisionId, phaseId, phaseGroupId: defaultPoolId });
 
     const fromPool = await announcedBy(() =>
-      request(app.getHttpServer())
+      asAdmin(app)
         .put(`/advancement-rules/sources/phase_group/${defaultPoolId}`)
         .send({ rules: [{ sourcePlacement: 1, targetKind: 'phase_group', targetId: targetPool.body.id, targetSlot: 1 }] })
         .expect(204),
@@ -264,11 +265,11 @@ describe('Phase group writes (e2e)', () => {
     expect(fromPool.map((event) => event.type)).toEqual(['ui.phase-group-changed']);
     expect(fromPool[0].payload).toEqual({ tournamentId, divisionId, phaseId, phaseGroupId: defaultPoolId });
 
-    await request(app.getHttpServer()).delete(`/matches/${sourceMatchId}`).expect(204);
+    await asAdmin(app).delete(`/matches/${sourceMatchId}`).expect(204);
   });
 
   it('answers 404 for a rule whose source pool does not exist', async () => {
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put('/advancement-rules/sources/phase_group/999999')
       .send({ rules: [] })
       .expect(404);
@@ -285,7 +286,7 @@ describe('Phase group writes (e2e)', () => {
     };
 
     try {
-      await request(app.getHttpServer()).patch(`/phase-groups/${defaultPoolId}`).send({ name: 'Pool A' }).expect(204);
+      await asAdmin(app).patch(`/phase-groups/${defaultPoolId}`).send({ name: 'Pool A' }).expect(204);
     } finally {
       (dataSource as unknown as { logger: unknown }).logger = logger;
     }

@@ -3,8 +3,9 @@ import { AdvancementCompetitionKind } from '@tournament-hub/persistence';
 import { UpdateAdvancementRulesDto } from './advancement-rule.requests';
 import { AdvancementRuleCommands } from './advancement-rule.commands';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
+import { TournamentWriteGuard } from '@tournament/shared/tournament-write.guard';
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller('advancement-rules')
 export class AdvancementRulesController {
     constructor(private readonly advancementRules: AdvancementRuleCommands) {}

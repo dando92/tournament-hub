@@ -1,13 +1,13 @@
 import { INestApplication } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
-import * as request from "supertest";
 import { DataSource, Repository } from "typeorm";
 
 import { AppModule } from "../../../src/app.module";
 import { Account } from "@tournament-hub/persistence";
 import { LIVE_EVENT_PUBLISHER } from "@tournament-hub/live-messaging";
 import { dropTestDatabase, getTestDatabaseName, resetMigratedTestDatabase } from "../../support/postgres-test-database";
+import { asAdmin } from "../../support/authenticated-request";
 
 const database = getTestDatabaseName("schedule");
 process.env.DATABASE_NAME = database;
@@ -48,32 +48,32 @@ describe("Control Room (e2e)", () => {
             password: "ControlRoomPassword!",
             playerName: "Control Room Owner",
         };
-        await request(app.getHttpServer()).post("/user").send(credentials).expect(201);
+        await asAdmin(app).post("/user").send(credentials).expect(201);
         const account = await accounts.findOneByOrFail({ username: credentials.username });
         account.isTournamentCreator = true;
         await accounts.save(account);
-        const login = await request(app.getHttpServer())
+        const login = await asAdmin(app)
             .post("/auth/login")
             .send({ username: credentials.username, password: credentials.password })
             .expect(201);
         accessToken = login.body.access_token;
 
-        const tournament = await request(app.getHttpServer())
+        const tournament = await asAdmin(app)
             .post("/tournaments")
             .set("Authorization", `Bearer ${accessToken}`)
             .send({ name: "Control Room Tournament" })
             .expect(201);
         tournamentId = tournament.body.id;
-        const division = await request(app.getHttpServer()).post("/divisions").send({ name: "Main", tournamentId }).expect(201);
+        const division = await asAdmin(app).post("/divisions").send({ name: "Main", tournamentId }).expect(201);
         divisionId = division.body.id;
         for (const name of ["Alpha", "Bravo", "Charlie", "Delta"]) {
             entrants.push(await addEntrant(name));
         }
-        const phase = await request(app.getHttpServer()).post("/phases").send({ name: "Phase", divisionId }).expect(201);
+        const phase = await asAdmin(app).post("/phases").send({ name: "Phase", divisionId }).expect(201);
         phaseId = phase.body.id;
-        const pool = await request(app.getHttpServer()).post(`/phases/${phase.body.id}/phase-groups`).send({ name: "Pool" }).expect(201);
+        const pool = await asAdmin(app).post(`/phases/${phase.body.id}/phase-groups`).send({ name: "Pool" }).expect(201);
         poolId = pool.body.id;
-        const song = await request(app.getHttpServer())
+        const song = await asAdmin(app)
             .post("/songs")
             .send({
                 title: "Control Song",
@@ -92,12 +92,12 @@ describe("Control Room (e2e)", () => {
     });
 
     async function addEntrant(playerName: string): Promise<number> {
-        const participant = await request(app.getHttpServer())
+        const participant = await asAdmin(app)
             .post(`/tournaments/${tournamentId}/participants`)
             .set("Authorization", `Bearer ${accessToken}`)
             .send({ playerName })
             .expect(201);
-        const admitted = await request(app.getHttpServer())
+        const admitted = await asAdmin(app)
             .post(`/divisions/${divisionId}/participants`)
             .send({ participantIds: [participant.body.id] })
             .expect(201);
@@ -106,7 +106,7 @@ describe("Control Room (e2e)", () => {
     }
 
     async function createMatch(name: string, entrantIds: number[], phaseGroupId = poolId): Promise<MatchBody> {
-        const created = await request(app.getHttpServer())
+        const created = await asAdmin(app)
             .post("/matches")
             .send({
                 name,
@@ -121,11 +121,11 @@ describe("Control Room (e2e)", () => {
     }
 
     async function readMatch(matchId: number): Promise<MatchBody> {
-        return (await request(app.getHttpServer()).get(`/matches/${matchId}`).expect(200)).body;
+        return (await asAdmin(app).get(`/matches/${matchId}`).expect(200)).body;
     }
 
     async function createSchedule(name: string, matchIds: number[]): Promise<number> {
-        const created = await request(app.getHttpServer())
+        const created = await asAdmin(app)
             .post(`/tournaments/${tournamentId}/schedules`)
             .send({
                 name,
@@ -139,7 +139,7 @@ describe("Control Room (e2e)", () => {
     }
 
     async function boardRows(scheduleId: number): Promise<Array<{ id: number; active: boolean }>> {
-        const boards = await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules`).expect(200);
+        const boards = await asAdmin(app).get(`/tournaments/${tournamentId}/schedules`).expect(200);
         const board = boards.body.find((schedule: { id: number }) => schedule.id === scheduleId);
 
         return board.entries.map((entry: { match: MatchBody }) => ({ id: entry.match.id, active: entry.match.active }));
@@ -149,7 +149,7 @@ describe("Control Room (e2e)", () => {
         const current = await readMatch(match.id);
         const playerIds = current.entrants.map((entrant) => entrant.participants[0].player.id);
         for (const [index, playerId] of playerIds.entries()) {
-            await request(app.getHttpServer())
+            await asAdmin(app)
                 .put(`/rounds/${current.rounds[0].id}/scores/${playerId}`)
                 .send({ percentage: 99 - index, isFailed: false })
                 .expect(204);
@@ -161,12 +161,12 @@ describe("Control Room (e2e)", () => {
         const free = await createMatch("Left unassigned", entrants.slice(0, 2));
         const scheduleId = await createSchedule("Cabinet with one match", [assigned.id]);
 
-        const creation = await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules/creation`).expect(200);
+        const creation = await asAdmin(app).get(`/tournaments/${tournamentId}/schedules/creation`).expect(200);
         const offeredIds = creation.body.unassignedMatches.map((match: MatchBody) => match.id);
         expect(offeredIds).toContain(free.id);
         expect(offeredIds).not.toContain(assigned.id);
 
-        const editor = await request(app.getHttpServer()).get(`/schedules/${scheduleId}/editor`).expect(200);
+        const editor = await asAdmin(app).get(`/schedules/${scheduleId}/editor`).expect(200);
         expect(editor.body.unassignedMatches.map((match: MatchBody) => match.id)).toEqual(offeredIds);
         expect(editor.body.schedule.entries.map((entry: { match: MatchBody }) => entry.match.id)).toEqual([assigned.id]);
     });
@@ -176,9 +176,9 @@ describe("Control Room (e2e)", () => {
         const second = await createMatch("Second", entrants.slice(0, 2));
         const scheduleId = await createSchedule("Cabinet 1", [first.id, second.id]);
 
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/start`).expect(204);
+        await asAdmin(app).post(`/schedules/${scheduleId}/start`).expect(204);
         expect((await readMatch(first.id)).active).toBe(true);
-        const startedSchedule = await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200);
+        const startedSchedule = await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200);
         expect(startedSchedule.body).toMatchObject({
             willStartAt: "2026-08-25T18:00:00.000Z",
             entries: [
@@ -187,10 +187,10 @@ describe("Control Room (e2e)", () => {
             ],
         });
         expect(startedSchedule.body.entries[0].startedAt).not.toBeNull();
-        await request(app.getHttpServer()).put(`/matches/${second.id}/active`).send({ active: true }).expect(409);
+        await asAdmin(app).put(`/matches/${second.id}/active`).send({ active: true }).expect(409);
 
         await score(first);
-        const schedule = await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200);
+        const schedule = await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200);
         expect(schedule.body.status).toBe("running");
         expect(schedule.body.currentEntryId).toBe(schedule.body.entries[1].id);
         expect(schedule.body.entries[0].completedAt).not.toBeNull();
@@ -202,42 +202,42 @@ describe("Control Room (e2e)", () => {
     it("keeps a stale schedule running until an entrant resolves it", async () => {
         const waiting = await createMatch("Waiting", [entrants[2]]);
         const scheduleId = await createSchedule("Cabinet 2", [waiting.id]);
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/start`).expect(204);
+        await asAdmin(app).post(`/schedules/${scheduleId}/start`).expect(204);
 
-        let schedule = await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200);
+        let schedule = await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200);
         expect(schedule.body).toMatchObject({ status: "running", staleCode: "NOT_ENOUGH_ENTRANTS" });
         expect((await readMatch(waiting.id)).active).toBe(false);
 
-        await request(app.getHttpServer())
+        await asAdmin(app)
             .patch(`/matches/${waiting.id}`)
             .send({ entrantIds: [entrants[2], entrants[3]] })
             .expect(204);
-        schedule = await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200);
+        schedule = await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200);
         expect(schedule.body).toMatchObject({ status: "running", staleCode: null });
         expect((await readMatch(waiting.id)).active).toBe(true);
 
         await score(waiting);
-        schedule = await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200);
+        schedule = await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200);
         expect(schedule.body.status).toBe("completed");
         expect(await readMatch(waiting.id)).toMatchObject({ active: false, matchResult: null });
 
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/archive`).expect(204);
-        expect((await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200)).body.archivedAt).not.toBeNull();
-        await request(app.getHttpServer()).delete(`/schedules/${scheduleId}/archive`).expect(204);
+        await asAdmin(app).post(`/schedules/${scheduleId}/archive`).expect(204);
+        expect((await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200)).body.archivedAt).not.toBeNull();
+        await asAdmin(app).delete(`/schedules/${scheduleId}/archive`).expect(204);
     });
 
     it("tells a shortage the tournament will resolve from one the rules never can", async () => {
         const seated = [await addEntrant("Golf"), await addEntrant("Hotel"), await addEntrant("India")];
         const pendingFeeder = await createMatch("Feeder still to play", entrants.slice(0, 2));
         const waiting = await createMatch("Waiting for a seat", seated);
-        await request(app.getHttpServer())
+        await asAdmin(app)
             .put(`/advancement-rules/sources/match/${pendingFeeder.id}`)
             .send({ rules: [{ sourcePlacement: 1, targetKind: "match", targetId: waiting.id, targetSlot: 4 }] })
             .expect(204);
 
         const waitingScheduleId = await createSchedule("Cabinet waiting on a feeder", [waiting.id]);
-        await request(app.getHttpServer()).post(`/schedules/${waitingScheduleId}/start`).expect(204);
-        expect((await request(app.getHttpServer()).get(`/schedules/${waitingScheduleId}`).expect(200)).body).toMatchObject({
+        await asAdmin(app).post(`/schedules/${waitingScheduleId}/start`).expect(204);
+        expect((await asAdmin(app).get(`/schedules/${waitingScheduleId}`).expect(200)).body).toMatchObject({
             status: "running",
             staleCode: "UNRESOLVED_ENTRANTS",
             staleDetails: { entrantCount: 3, requiredEntrantCount: 4 },
@@ -250,7 +250,7 @@ describe("Control Room (e2e)", () => {
             await addEntrant("Mike"),
         ]);
         const gapped = await createMatch("Target with an unfilled slot", []);
-        await request(app.getHttpServer())
+        await asAdmin(app)
             .put(`/advancement-rules/sources/match/${settledFeeder.id}`)
             .send({
                 rules: [
@@ -261,12 +261,12 @@ describe("Control Room (e2e)", () => {
             })
             .expect(204);
         await score(settledFeeder);
-        await request(app.getHttpServer()).put(`/matches/${settledFeeder.id}/result`).expect(200);
+        await asAdmin(app).put(`/matches/${settledFeeder.id}/result`).expect(200);
         expect((await readMatch(gapped.id)).entrants).toHaveLength(3);
 
         const gappedScheduleId = await createSchedule("Cabinet that cannot proceed", [gapped.id]);
-        await request(app.getHttpServer()).post(`/schedules/${gappedScheduleId}/start`).expect(204);
-        expect((await request(app.getHttpServer()).get(`/schedules/${gappedScheduleId}`).expect(200)).body).toMatchObject({
+        await asAdmin(app).post(`/schedules/${gappedScheduleId}/start`).expect(204);
+        expect((await asAdmin(app).get(`/schedules/${gappedScheduleId}`).expect(200)).body).toMatchObject({
             status: "running",
             staleCode: "UNFILLABLE_ENTRANT_SLOTS",
             staleDetails: { matchId: gapped.id, entrantCount: 3, requiredEntrantCount: 4, reachableEntrantCount: 3 },
@@ -277,31 +277,31 @@ describe("Control Room (e2e)", () => {
     it("requires confirmation before a rollback stops a running schedule", async () => {
         const match = await createMatch("Rollback", entrants.slice(2, 4));
         const scheduleId = await createSchedule("Rollback schedule", [match.id]);
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/start`).expect(204);
+        await asAdmin(app).post(`/schedules/${scheduleId}/start`).expect(204);
 
-        await request(app.getHttpServer()).delete(`/rounds/${match.rounds[0].id}`).expect(409);
-        await request(app.getHttpServer()).delete(`/rounds/${match.rounds[0].id}`).set("x-confirm-schedule-stop", "true").expect(204);
-        expect((await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200)).body.status).toBe("inactive");
+        await asAdmin(app).delete(`/rounds/${match.rounds[0].id}`).expect(409);
+        await asAdmin(app).delete(`/rounds/${match.rounds[0].id}`).set("x-confirm-schedule-stop", "true").expect(204);
+        expect((await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200)).body.status).toBe("inactive");
         expect((await readMatch(match.id)).active).toBe(false);
     });
 
     it("reopens a completed schedule at a match after confirmation", async () => {
         const match = await createMatch("Completed reopen", entrants.slice(2, 4));
         const scheduleId = await createSchedule("Completed reopen schedule", [match.id]);
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/start`).expect(204);
+        await asAdmin(app).post(`/schedules/${scheduleId}/start`).expect(204);
         await score(match);
-        await request(app.getHttpServer()).put(`/matches/${match.id}/result`).expect(200);
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/archive`).expect(204);
+        await asAdmin(app).put(`/matches/${match.id}/result`).expect(200);
+        await asAdmin(app).post(`/schedules/${scheduleId}/archive`).expect(204);
 
-        const confirmation = await request(app.getHttpServer()).delete(`/matches/${match.id}/result`).expect(409);
+        const confirmation = await asAdmin(app).delete(`/matches/${match.id}/result`).expect(409);
         expect(confirmation.body).toMatchObject({
             code: "SCHEDULE_STOP_CONFIRMATION_REQUIRED",
             scheduleId,
             matchId: match.id,
         });
 
-        await request(app.getHttpServer()).delete(`/matches/${match.id}/result`).set("x-confirm-schedule-stop", "true").expect(204);
-        const schedule = await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200);
+        await asAdmin(app).delete(`/matches/${match.id}/result`).set("x-confirm-schedule-stop", "true").expect(204);
+        const schedule = await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200);
         expect(schedule.body).toMatchObject({
             status: "inactive",
             currentEntryId: schedule.body.entries[0].id,
@@ -316,15 +316,15 @@ describe("Control Room (e2e)", () => {
     it("refuses to reopen a result when an affected advancement target has scores", async () => {
         const source = await createMatch("Guarded source", entrants.slice(0, 2));
         const target = await createMatch("Progressed target", [entrants[2]]);
-        await request(app.getHttpServer())
+        await asAdmin(app)
             .put(`/advancement-rules/sources/match/${source.id}`)
             .send({ rules: [{ sourcePlacement: 1, targetKind: "match", targetId: target.id, targetSlot: 2 }] })
             .expect(204);
         await score(source);
-        await request(app.getHttpServer()).put(`/matches/${source.id}/result`).expect(200);
+        await asAdmin(app).put(`/matches/${source.id}/result`).expect(200);
         await score(target);
 
-        const blocked = await request(app.getHttpServer()).delete(`/matches/${source.id}/result`).expect(409);
+        const blocked = await asAdmin(app).delete(`/matches/${source.id}/result`).expect(409);
         expect(blocked.body).toMatchObject({
             code: "ADVANCEMENT_ROLLBACK_BLOCKED_BY_TARGET_PROGRESS",
             sourceMatchId: source.id,
@@ -335,18 +335,18 @@ describe("Control Room (e2e)", () => {
     });
 
     it("also protects progressed pools reached through advancement", async () => {
-        const targetPool = await request(app.getHttpServer()).post(`/phases/${phaseId}/phase-groups`).send({ name: "Progressed destination pool" }).expect(201);
+        const targetPool = await asAdmin(app).post(`/phases/${phaseId}/phase-groups`).send({ name: "Progressed destination pool" }).expect(201);
         const source = await createMatch("Pool advancing source", entrants.slice(0, 2));
         const progressed = await createMatch("Progressed pool match", entrants.slice(2, 4), targetPool.body.id);
-        await request(app.getHttpServer())
+        await asAdmin(app)
             .put(`/advancement-rules/sources/match/${source.id}`)
             .send({ rules: [{ sourcePlacement: 1, targetKind: "phase_group", targetId: targetPool.body.id, targetSlot: 1 }] })
             .expect(204);
         await score(source);
-        await request(app.getHttpServer()).put(`/matches/${source.id}/result`).expect(200);
+        await asAdmin(app).put(`/matches/${source.id}/result`).expect(200);
         await score(progressed);
 
-        const blocked = await request(app.getHttpServer()).delete(`/matches/${source.id}/result`).expect(409);
+        const blocked = await asAdmin(app).delete(`/matches/${source.id}/result`).expect(409);
         expect(blocked.body).toMatchObject({
             code: "ADVANCEMENT_ROLLBACK_BLOCKED_BY_TARGET_PROGRESS",
             blockingTargets: [
@@ -389,13 +389,13 @@ describe("Control Room (e2e)", () => {
         const first = await createMatch("Probed", probed);
         const second = await createMatch("Probed next", probed);
         const scheduleId = await createSchedule("Probed cabinet", [first.id, second.id]);
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/start`).expect(204);
+        await asAdmin(app).post(`/schedules/${scheduleId}/start`).expect(204);
 
         const current = await readMatch(first.id);
         const [firstPlayerId, secondPlayerId] = current.entrants.map((entrant) => entrant.participants[0].player.id);
         const roundId = current.rounds[0].id;
         const scoreOf = (playerId: number, percentage: number) => () =>
-            request(app.getHttpServer()).put(`/rounds/${roundId}/scores/${playerId}`).send({ percentage, isFailed: false }).expect(204);
+            asAdmin(app).put(`/rounds/${roundId}/scores/${playerId}`).send({ percentage, isFailed: false }).expect(204);
 
         expect(await countQueriesOf(RECALCULATION, scoreOf(firstPlayerId, 99))).toBe(0);
 
@@ -410,7 +410,7 @@ describe("Control Room (e2e)", () => {
         const second = await createMatch("Boarded next", players);
         const scheduleId = await createSchedule("Boarded cabinet", [first.id, second.id]);
 
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/start`).expect(204);
+        await asAdmin(app).post(`/schedules/${scheduleId}/start`).expect(204);
         expect(await boardRows(scheduleId)).toEqual([
             { id: first.id, active: true },
             { id: second.id, active: false },
@@ -429,12 +429,12 @@ describe("Control Room (e2e)", () => {
         await createSchedule("Summarised cabinet", [played.id]);
         const current = await readMatch(played.id);
         const [firstPlayerId] = current.entrants.map((entrant) => entrant.participants[0].player.id);
-        await request(app.getHttpServer())
+        await asAdmin(app)
             .put(`/rounds/${current.rounds[0].id}/scores/${firstPlayerId}`)
             .send({ percentage: 97, isFailed: false })
             .expect(204);
 
-        const boards = await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules`).expect(200);
+        const boards = await asAdmin(app).get(`/tournaments/${tournamentId}/schedules`).expect(200);
         const row = boards.body
             .flatMap((schedule: { entries: Array<{ match: Record<string, unknown> }> }) => schedule.entries)
             .map((entry: { match: Record<string, unknown> }) => entry.match)
@@ -462,29 +462,29 @@ describe("Control Room (e2e)", () => {
         const players = [await addEntrant("India"), await addEntrant("Juliett")];
         const match = await createMatch("Archivable", players);
         const scheduleId = await createSchedule("Archivable cabinet", [match.id]);
-        const before = await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules/activity`).expect(200);
+        const before = await asAdmin(app).get(`/tournaments/${tournamentId}/schedules/activity`).expect(200);
 
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/start`).expect(204);
-        expect((await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules/activity`).expect(200)).body.running).toBe(true);
+        await asAdmin(app).post(`/schedules/${scheduleId}/start`).expect(204);
+        expect((await asAdmin(app).get(`/tournaments/${tournamentId}/schedules/activity`).expect(200)).body.running).toBe(true);
 
         await score(match);
-        await request(app.getHttpServer()).put(`/matches/${match.id}/result`).expect(200);
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/archive`).expect(204);
+        await asAdmin(app).put(`/matches/${match.id}/result`).expect(200);
+        await asAdmin(app).post(`/schedules/${scheduleId}/archive`).expect(204);
 
-        const live = await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules`).expect(200);
+        const live = await asAdmin(app).get(`/tournaments/${tournamentId}/schedules`).expect(200);
         expect(live.body.map((schedule: { id: number }) => schedule.id)).not.toContain(scheduleId);
 
-        const archived = await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules?archived=true`).expect(200);
+        const archived = await asAdmin(app).get(`/tournaments/${tournamentId}/schedules?archived=true`).expect(200);
         expect(archived.body.map((schedule: { id: number }) => schedule.id)).toEqual([scheduleId]);
         expect(archived.body[0].entries[0].match).toMatchObject({ id: match.id, state: "completed", winner: { playerName: expect.any(String) } });
 
-        const after = await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules/activity`).expect(200);
+        const after = await asAdmin(app).get(`/tournaments/${tournamentId}/schedules/activity`).expect(200);
         expect(after.body.archivedCount).toBe(before.body.archivedCount + 1);
     });
     it("takes its matches back when it starts, and leaves none active when it stops", async () => {
-        const live = await request(app.getHttpServer()).get(`/tournaments/${tournamentId}/schedules`).expect(200);
+        const live = await asAdmin(app).get(`/tournaments/${tournamentId}/schedules`).expect(200);
         for (const running of live.body.filter((schedule: { status: string }) => schedule.status === "running")) {
-            await request(app.getHttpServer()).post(`/schedules/${running.id}/stop`).expect(204);
+            await asAdmin(app).post(`/schedules/${running.id}/stop`).expect(204);
         }
 
         const players = [await addEntrant("Mike"), await addEntrant("November")];
@@ -492,17 +492,17 @@ describe("Control Room (e2e)", () => {
         const second = await createMatch("Taken back next", players);
         const scheduleId = await createSchedule("Taken back schedule", [first.id, second.id]);
 
-        await request(app.getHttpServer()).put(`/matches/${second.id}/active`).send({ active: true }).expect(204);
+        await asAdmin(app).put(`/matches/${second.id}/active`).send({ active: true }).expect(204);
         expect((await readMatch(second.id)).active).toBe(true);
 
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/start`).expect(204);
-        expect((await request(app.getHttpServer()).get(`/schedules/${scheduleId}`).expect(200)).body.staleCode).toBeNull();
+        await asAdmin(app).post(`/schedules/${scheduleId}/start`).expect(204);
+        expect((await asAdmin(app).get(`/schedules/${scheduleId}`).expect(200)).body.staleCode).toBeNull();
         expect(await boardRows(scheduleId)).toEqual([
             { id: first.id, active: true },
             { id: second.id, active: false },
         ]);
 
-        await request(app.getHttpServer()).post(`/schedules/${scheduleId}/stop`).expect(204);
+        await asAdmin(app).post(`/schedules/${scheduleId}/stop`).expect(204);
         expect(await boardRows(scheduleId)).toEqual([
             { id: first.id, active: false },
             { id: second.id, active: false },

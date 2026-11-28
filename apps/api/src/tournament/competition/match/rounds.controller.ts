@@ -3,8 +3,9 @@ import { MatchCommands } from '@match/match.commands';
 import { UpsertPointsDto, UpsertScoreDto } from '@match/rounds.requests';
 import { RoundSourceDto } from '@match/match.requests';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
+import { TournamentWriteGuard } from '@tournament/shared/tournament-write.guard';
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller('rounds')
 export class RoundsController {
     constructor(private readonly matchCommands: MatchCommands) {}

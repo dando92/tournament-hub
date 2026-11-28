@@ -6,8 +6,9 @@ import { SongRoller } from '@tournament/catalog/song-roller';
 import { CreateSongDto, ImportSongsDto, RollSongsDto } from '@tournament/catalog/song.requests';
 import { DivisionQueries } from '@tournament/structure/division/division.queries';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
+import { PublicQuestion, TournamentWriteGuard } from '@tournament/shared/tournament-write.guard';
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller('songs')
 export class SongsController {
     constructor(
@@ -38,6 +39,7 @@ export class SongsController {
     }
 
     @Post('roll')
+    @PublicQuestion()
     @HttpCode(HttpStatus.OK)
     async roll(@Body(new ValidationPipe({ whitelist: true, transform: true })) dto: RollSongsDto): Promise<SongRollSlotDto[]> {
         const tournamentId = await this.divisionQueries.tournamentIdOf(dto.divisionId);

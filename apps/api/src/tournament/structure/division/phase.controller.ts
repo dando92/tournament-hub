@@ -3,8 +3,9 @@ import { CreatedResourceDto } from '@tournament-hub/contracts';
 import { CreatePhaseDto, UpdatePhaseDto } from '@tournament/structure/division/phase.requests';
 import { DivisionCommands } from '@tournament/structure/division/division.commands';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
+import { TournamentWriteGuard } from '@tournament/shared/tournament-write.guard';
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller('phases')
 export class PhasesController {
     constructor(private readonly divisions: DivisionCommands) {}

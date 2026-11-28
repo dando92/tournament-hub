@@ -5,8 +5,9 @@ import { MatchCommands } from '@match/match.commands';
 import { MatchQueries } from '@match/match.queries';
 import { ScoringSystemProvider } from '@tournament-hub/scoring';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
+import { TournamentWriteGuard } from '@tournament/shared/tournament-write.guard';
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller('matches')
 export class MatchesController {
     constructor(
@@ -43,7 +44,10 @@ export class MatchesController {
 
     @Patch(':id')
     @HttpCode(HttpStatus.NO_CONTENT)
-    @RequireOpenTournament({ entity: 'match', location: 'params', field: 'id' })
+    @RequireOpenTournament(
+        { entity: 'match', location: 'params', field: 'id' },
+        { entity: 'phase-group', location: 'body', field: 'phaseGroupId', optional: true },
+    )
     update(@Param('id') id: number, @Body(new ValidationPipe()) dto: UpdateMatchDto, @Headers('x-confirm-schedule-stop') confirmation?: string): Promise<void> {
         return this.matchCommands.update(Number(id), dto, confirmation === 'true');
     }

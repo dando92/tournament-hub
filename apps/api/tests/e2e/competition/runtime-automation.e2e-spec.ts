@@ -1,13 +1,13 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import * as request from 'supertest';
 import { Repository } from 'typeorm';
 
 import { AppModule } from '../../../src/app.module';
 import { Account } from '@tournament-hub/persistence';
 import { LIVE_EVENT_PUBLISHER } from '@tournament-hub/live-messaging';
 import { dropTestDatabase, getTestDatabaseName, resetMigratedTestDatabase } from '../../support/postgres-test-database';
+import { asAdmin } from '../../support/authenticated-request';
 
 const database = getTestDatabaseName('runtime_automation');
 
@@ -21,7 +21,7 @@ describe('Runtime automation (e2e)', () => {
   let finalPoolId: number;
   const entrants: Record<string, { entrantId: number; playerId: number }> = {};
 
-  const http = () => request(app.getHttpServer());
+  const http = () => asAdmin(app);
 
   beforeAll(async () => {
     const migrations = await resetMigratedTestDatabase(database);

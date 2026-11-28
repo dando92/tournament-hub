@@ -13,8 +13,9 @@ import { DivisionQueries } from '@tournament/structure/division/division.queries
 import { TreeQueries } from '@tournament/structure/tree.queries';
 import { StandingsQueries } from '@tournament/competition/standings.queries';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
+import { TournamentWriteGuard } from '@tournament/shared/tournament-write.guard';
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller('divisions')
 export class DivisionsController {
     constructor(
@@ -58,7 +59,10 @@ export class DivisionsController {
 
     @Patch(':id')
     @HttpCode(HttpStatus.NO_CONTENT)
-    @RequireOpenTournament({ entity: 'division', location: 'params', field: 'id' })
+    @RequireOpenTournament(
+        { entity: 'division', location: 'params', field: 'id' },
+        { entity: 'tournament', location: 'body', field: 'tournamentId', optional: true },
+    )
     async update(@Param('id') id: number, @Body(new ValidationPipe()) dto: UpdateDivisionDto): Promise<void> {
         await this.divisionCommands.update(Number(id), dto);
     }

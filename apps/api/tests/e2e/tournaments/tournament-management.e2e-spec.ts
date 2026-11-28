@@ -133,30 +133,35 @@ describe('Tournament management (e2e)', () => {
 
     const divisionResponse = await request(app.getHttpServer())
       .post('/divisions')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Main Division', tournamentId })
       .expect(201);
     const divisionId = divisionResponse.body.id;
 
     const entrantResponse = await request(app.getHttpServer())
       .post(`/divisions/${divisionId}/participants`)
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({ participantIds: [participantId] })
       .expect(201);
     const entrantId = entrantResponse.body[0].id;
 
     const phaseResponse = await request(app.getHttpServer())
       .post('/phases')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Qualifiers', divisionId })
       .expect(201);
     const phaseId = phaseResponse.body.id;
 
     const phaseGroupResponse = await request(app.getHttpServer())
       .post(`/phases/${phaseId}/phase-groups`)
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Pool A', displayIdentifier: 'A' })
       .expect(201);
     const phaseGroupId = phaseGroupResponse.body.id;
 
     await request(app.getHttpServer())
       .post('/matches')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({
         name: 'Qualifier 1',
         phaseGroupId,
@@ -350,6 +355,7 @@ describe('Tournament management (e2e)', () => {
 
     await request(app.getHttpServer())
       .post('/divisions')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Forbidden division', tournamentId })
       .expect(409);
 
@@ -373,6 +379,7 @@ describe('Tournament management (e2e)', () => {
 
     await request(app.getHttpServer())
       .post('/divisions')
+      .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Allowed division', tournamentId })
       .expect(201);
   });

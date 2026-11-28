@@ -13,6 +13,7 @@ import {
   getTestDatabaseName,
   resetMigratedTestDatabase,
 } from '../../support/postgres-test-database';
+import { asAdmin } from '../../support/authenticated-request';
 
 const database = getTestDatabaseName('player_catalogue');
 
@@ -27,13 +28,13 @@ describe('Player catalogue (e2e)', () => {
   let divisionId: number;
 
   async function playerNames(): Promise<string[]> {
-    const players = await request(app.getHttpServer()).get('/players').expect(200);
+    const players = await asAdmin(app).get('/players').expect(200);
 
     return players.body.map((player: { playerName: string }) => player.playerName);
   }
 
   async function entrantNames(): Promise<string[]> {
-    const entrants = await request(app.getHttpServer()).get(`/divisions/${divisionId}/entrants`).expect(200);
+    const entrants = await asAdmin(app).get(`/divisions/${divisionId}/entrants`).expect(200);
 
     return entrants.body.map((entrant: { name: string }) => entrant.name);
   }
@@ -81,25 +82,25 @@ describe('Player catalogue (e2e)', () => {
       playerName: 'Player Catalogue Owner',
     };
 
-    await request(app.getHttpServer()).post('/user').send(credentials).expect(201);
+    await asAdmin(app).post('/user').send(credentials).expect(201);
     const account = await accountRepository.findOneByOrFail({ username: credentials.username });
     account.isTournamentCreator = true;
     await accountRepository.save(account);
 
-    const login = await request(app.getHttpServer())
+    const login = await asAdmin(app)
       .post('/auth/login')
       .send({ username: credentials.username, password: credentials.password })
       .expect(201);
     accessToken = login.body.access_token;
 
-    const tournament = await request(app.getHttpServer())
+    const tournament = await asAdmin(app)
       .post('/tournaments')
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Player Catalogue Tournament' })
       .expect(201);
     tournamentId = tournament.body.id;
 
-    const division = await request(app.getHttpServer())
+    const division = await asAdmin(app)
       .post('/divisions')
       .send({ name: 'Main Division', tournamentId })
       .expect(201);
@@ -112,18 +113,18 @@ describe('Player catalogue (e2e)', () => {
   });
 
   it('answers with the name and nothing else, in the order the names read', async () => {
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .post(`/tournaments/${tournamentId}/participants`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerName: 'Zoe' })
       .expect(201);
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .post(`/tournaments/${tournamentId}/participants`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerName: 'Ann' })
       .expect(201);
 
-    const players = await request(app.getHttpServer()).get('/players').expect(200);
+    const players = await asAdmin(app).get('/players').expect(200);
 
     expect(players.body).toContainEqual({ id: expect.any(Number), playerName: 'Ann', nationality: '' });
     expect(players.body.every((player: object) => Object.keys(player).length === 3)).toBe(true);
@@ -133,7 +134,7 @@ describe('Player catalogue (e2e)', () => {
   it('registers the person the catalogue already holds when a name is typed again', async () => {
     const before = (await playerNames()).length;
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .post(`/tournaments/${tournamentId}/participants`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerName: '  ann  ' })
@@ -143,7 +144,7 @@ describe('Player catalogue (e2e)', () => {
   });
 
   it('matches a pasted name against the catalogue however it was capitalized', async () => {
-    const added = await request(app.getHttpServer())
+    const added = await asAdmin(app)
       .post(`/players/divisions/${divisionId}/bulk`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerNames: ['ANN', 'Bea Ryder'] })
@@ -156,13 +157,13 @@ describe('Player catalogue (e2e)', () => {
   });
 
   it('asks the catalogue once and inserts once, whatever the length of the list', async () => {
-    const three = await statementsOf(() => request(app.getHttpServer())
+    const three = await statementsOf(() => asAdmin(app)
       .post(`/players/divisions/${divisionId}/bulk`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerNames: ['Cal', 'Dee', 'Eve'] })
       .expect(201));
 
-    const six = await statementsOf(() => request(app.getHttpServer())
+    const six = await statementsOf(() => asAdmin(app)
       .post(`/players/divisions/${divisionId}/bulk`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerNames: ['Fay', 'Gus', 'Hal', 'Ivy', 'Jon', 'Kim'] })
@@ -173,38 +174,38 @@ describe('Player catalogue (e2e)', () => {
   });
 
   it('registers somebody in the tournament before their division admits them', async () => {
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .post(`/players/divisions/${divisionId}/bulk`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerNames: ['Lena'] })
       .expect(201);
-    const catalogue = await request(app.getHttpServer()).get('/players').expect(200);
+    const catalogue = await asAdmin(app).get('/players').expect(200);
     const playerId = catalogue.body
       .find((player: { playerName: string }) => player.playerName === 'Lena').id;
 
-    const other = await request(app.getHttpServer())
+    const other = await asAdmin(app)
       .post('/divisions')
       .send({ name: 'Second Division', tournamentId })
       .expect(201);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .post(`/players/${playerId}/divisions/${other.body.id}`)
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(204);
 
-    const participants = await request(app.getHttpServer())
+    const participants = await asAdmin(app)
       .get(`/tournaments/${tournamentId}/participants`)
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(200);
     expect(participants.body.filter((participant: { player: { id: number } }) => participant.player.id === playerId))
       .toHaveLength(1);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .delete(`/players/${playerId}/divisions/${other.body.id}`)
       .set('Authorization', `Bearer ${accessToken}`)
       .expect(204);
 
-    const entrants = await request(app.getHttpServer()).get(`/divisions/${other.body.id}/entrants`).expect(200);
+    const entrants = await asAdmin(app).get(`/divisions/${other.body.id}/entrants`).expect(200);
     expect(entrants.body).toEqual([expect.objectContaining({ name: 'Lena', status: 'withdrawn' })]);
   });
 });

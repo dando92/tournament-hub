@@ -13,6 +13,7 @@ import {
   getTestDatabaseName,
   resetMigratedTestDatabase,
 } from '../../support/postgres-test-database';
+import { asAdmin } from '../../support/authenticated-request';
 
 const database = getTestDatabaseName('tournament_writes');
 
@@ -46,7 +47,7 @@ describe('Tournament writes (e2e)', () => {
 
   async function participants(): Promise<ParticipantBody[]> {
     const response = await authorized(
-      request(app.getHttpServer()).get(`/tournaments/${tournamentId}/participants`),
+      asAdmin(app).get(`/tournaments/${tournamentId}/participants`),
     ).expect(200);
 
     return response.body;
@@ -54,7 +55,7 @@ describe('Tournament writes (e2e)', () => {
 
   async function register(body: { playerName?: string; playerId?: number }): Promise<number> {
     const response = await authorized(
-      request(app.getHttpServer()).post(`/tournaments/${tournamentId}/participants`).send(body),
+      asAdmin(app).post(`/tournaments/${tournamentId}/participants`).send(body),
     ).expect(201);
 
     return response.body.id;
@@ -89,12 +90,12 @@ describe('Tournament writes (e2e)', () => {
       playerName: 'Tournament Writes Owner',
     };
 
-    await request(app.getHttpServer()).post('/user').send(credentials).expect(201);
+    await asAdmin(app).post('/user').send(credentials).expect(201);
     const account = await accountRepository.findOneByOrFail({ username: credentials.username });
     account.isTournamentCreator = true;
     await accountRepository.save(account);
 
-    const login = await request(app.getHttpServer())
+    const login = await asAdmin(app)
       .post('/auth/login')
       .send({ username: credentials.username, password: credentials.password })
       .expect(201);
@@ -108,7 +109,7 @@ describe('Tournament writes (e2e)', () => {
 
   it('answers with the id of the tournament it made and registers its creator as owner', async () => {
     const created = await authorized(
-      request(app.getHttpServer()).post('/tournaments').send({ name: 'Main Tournament' }),
+      asAdmin(app).post('/tournaments').send({ name: 'Main Tournament' }),
     ).expect(201);
     tournamentId = created.body.id;
 
@@ -125,7 +126,7 @@ describe('Tournament writes (e2e)', () => {
 
   it('announces the tournament when it is renamed', async () => {
     const events = await announcedBy(() =>
-      authorized(request(app.getHttpServer()).patch(`/tournaments/${tournamentId}`).send({ name: 'Renamed' })).expect(204),
+      authorized(asAdmin(app).patch(`/tournaments/${tournamentId}`).send({ name: 'Renamed' })).expect(204),
     );
 
     expect(events.map((event) => event.type)).toEqual(['ui.tournament-changed']);
@@ -149,19 +150,19 @@ describe('Tournament writes (e2e)', () => {
   });
 
   it('refuses a registration that names nobody', async () => {
-    await authorized(request(app.getHttpServer()).post(`/tournaments/${tournamentId}/participants`).send({})).expect(400);
+    await authorized(asAdmin(app).post(`/tournaments/${tournamentId}/participants`).send({})).expect(400);
   });
 
   it('grants and revokes a staff role, leaving somebody with no role as unknown', async () => {
     const participantId = await register({ playerName: 'Cal' });
 
     await authorized(
-      request(app.getHttpServer()).post(`/tournaments/${tournamentId}/participants/${participantId}/staff`),
+      asAdmin(app).post(`/tournaments/${tournamentId}/participants/${participantId}/staff`),
     ).expect(204);
     expect((await participants()).find((each) => each.id === participantId).roles).toEqual(['competitor', 'staff']);
 
     await authorized(
-      request(app.getHttpServer()).delete(`/tournaments/${tournamentId}/participants/${participantId}/staff`),
+      asAdmin(app).delete(`/tournaments/${tournamentId}/participants/${participantId}/staff`),
     ).expect(204);
     expect((await participants()).find((each) => each.id === participantId).roles).toEqual(['competitor']);
   });
@@ -169,16 +170,16 @@ describe('Tournament writes (e2e)', () => {
   it('takes somebody out of the divisions they competed in before unregistering them', async () => {
     const participantId = await register({ playerName: 'Dee' });
     const division = await authorized(
-      request(app.getHttpServer()).post('/divisions').send({ name: 'Main Division', tournamentId }),
+      asAdmin(app).post('/divisions').send({ name: 'Main Division', tournamentId }),
     ).expect(201);
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .post(`/divisions/${division.body.id}/participants`)
       .send({ participantIds: [participantId] })
       .expect(201);
 
     const events = await announcedBy(() =>
       authorized(
-        request(app.getHttpServer()).delete(`/tournaments/${tournamentId}/participants/${participantId}`),
+        asAdmin(app).delete(`/tournaments/${tournamentId}/participants/${participantId}`),
       ).expect(204),
     );
 
@@ -188,7 +189,7 @@ describe('Tournament writes (e2e)', () => {
     ]);
     expect(await participants()).not.toContainEqual(expect.objectContaining({ id: participantId }));
 
-    const entrants = await request(app.getHttpServer()).get(`/divisions/${division.body.id}/entrants`).expect(200);
+    const entrants = await asAdmin(app).get(`/divisions/${division.body.id}/entrants`).expect(200);
     expect(entrants.body).toEqual([
       expect.objectContaining({ name: 'Dee', status: 'withdrawn', participants: [] }),
     ]);
@@ -196,7 +197,7 @@ describe('Tournament writes (e2e)', () => {
 
   it('says nothing when the person to unregister is not there', async () => {
     const events = await announcedBy(() =>
-      authorized(request(app.getHttpServer()).delete(`/tournaments/${tournamentId}/participants/999999`)).expect(204),
+      authorized(asAdmin(app).delete(`/tournaments/${tournamentId}/participants/999999`)).expect(204),
     );
 
     expect(events).toEqual([]);
@@ -216,7 +217,7 @@ describe('Tournament writes (e2e)', () => {
     let imported: request.Response;
     try {
       imported = await authorized(
-        request(app.getHttpServer())
+        asAdmin(app)
           .post(`/tournaments/${tournamentId}/participants/import`)
           .send({ entries: names.map((name) => ({ name })) }),
       ).expect(201);
@@ -232,24 +233,24 @@ describe('Tournament writes (e2e)', () => {
 
   it('announces a tournament that closes, and nothing for one that was closed already', async () => {
     const events = await announcedBy(() =>
-      authorized(request(app.getHttpServer()).post(`/tournaments/${tournamentId}/close`)).expect(204),
+      authorized(asAdmin(app).post(`/tournaments/${tournamentId}/close`)).expect(204),
     );
     expect(events.map((event) => event.type)).toEqual(['ui.tournament-changed']);
 
     const again = await announcedBy(() =>
-      authorized(request(app.getHttpServer()).post(`/tournaments/${tournamentId}/close`)).expect(204),
+      authorized(asAdmin(app).post(`/tournaments/${tournamentId}/close`)).expect(204),
     );
     expect(again).toEqual([]);
   });
 
   it('refuses a change to a closed tournament, and takes it once it is reopened', async () => {
-    await authorized(request(app.getHttpServer()).patch(`/tournaments/${tournamentId}`).send({ name: 'Nope' })).expect(409);
+    await authorized(asAdmin(app).patch(`/tournaments/${tournamentId}`).send({ name: 'Nope' })).expect(409);
 
     const events = await announcedBy(() =>
-      authorized(request(app.getHttpServer()).post(`/tournaments/${tournamentId}/reopen`)).expect(204),
+      authorized(asAdmin(app).post(`/tournaments/${tournamentId}/reopen`)).expect(204),
     );
     expect(events.map((event) => event.type)).toEqual(['ui.tournament-changed']);
 
-    await authorized(request(app.getHttpServer()).patch(`/tournaments/${tournamentId}`).send({ name: 'Reopened' })).expect(204);
+    await authorized(asAdmin(app).patch(`/tournaments/${tournamentId}`).send({ name: 'Reopened' })).expect(204);
   });
 });

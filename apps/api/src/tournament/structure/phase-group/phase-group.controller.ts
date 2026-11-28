@@ -4,8 +4,9 @@ import { PhaseGroupQueries } from '@tournament/structure/phase-group/phase-group
 import { CreatePhaseGroupDto, UpdatePhaseGroupDto } from '@tournament/structure/phase-group/phase-group.requests';
 import { PhaseGroupCommands } from '@tournament/structure/phase-group/phase-group.commands';
 import { RequireOpenTournament, TournamentOpenGuard } from '@tournament/shared/tournament-open.guard';
+import { TournamentWriteGuard } from '@tournament/shared/tournament-write.guard';
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller()
 export class PhaseGroupsController {
     constructor(

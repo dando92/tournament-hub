@@ -14,6 +14,7 @@ import {
   getTestDatabaseName,
   resetMigratedTestDatabase,
 } from '../../support/postgres-test-database';
+import { asAdmin } from '../../support/authenticated-request';
 
 const database = getTestDatabaseName('match_writes');
 
@@ -97,25 +98,25 @@ describe('Match writes (e2e)', () => {
       playerName: 'Match Writes Owner',
     };
 
-    await request(app.getHttpServer()).post('/user').send(credentials).expect(201);
+    await asAdmin(app).post('/user').send(credentials).expect(201);
     const account = await accountRepository.findOneByOrFail({ username: credentials.username });
     account.isTournamentCreator = true;
     await accountRepository.save(account);
 
-    const login = await request(app.getHttpServer())
+    const login = await asAdmin(app)
       .post('/auth/login')
       .send({ username: credentials.username, password: credentials.password })
       .expect(201);
     accessToken = login.body.access_token;
 
-    const tournament = await request(app.getHttpServer())
+    const tournament = await asAdmin(app)
       .post('/tournaments')
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Match Writes Tournament' })
       .expect(201);
     tournamentId = tournament.body.id;
 
-    const division = await request(app.getHttpServer())
+    const division = await asAdmin(app)
       .post('/divisions')
       .send({ name: 'Main Division', tournamentId })
       .expect(201);
@@ -124,12 +125,12 @@ describe('Match writes (e2e)', () => {
     firstEntrantId = await addEntrant('First Player');
     secondEntrantId = await addEntrant('Second Player');
 
-    const phase = await request(app.getHttpServer())
+    const phase = await asAdmin(app)
       .post('/phases')
       .send({ name: 'Qualifiers', divisionId })
       .expect(201);
 
-    const pool = await request(app.getHttpServer())
+    const pool = await asAdmin(app)
       .post(`/phases/${phase.body.id}/phase-groups`)
       .send({ name: 'Pool A', displayIdentifier: 'A' })
       .expect(201);
@@ -145,13 +146,13 @@ describe('Match writes (e2e)', () => {
   });
 
   async function addEntrant(playerName: string): Promise<number> {
-    const participant = await request(app.getHttpServer())
+    const participant = await asAdmin(app)
       .post(`/tournaments/${tournamentId}/participants`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerName })
       .expect(201);
 
-    const admitted = await request(app.getHttpServer())
+    const admitted = await asAdmin(app)
       .post(`/divisions/${divisionId}/participants`)
       .send({ participantIds: [participant.body.id] })
       .expect(201);
@@ -160,7 +161,7 @@ describe('Match writes (e2e)', () => {
   }
 
   async function addSong(title: string): Promise<number> {
-    const song = await request(app.getHttpServer())
+    const song = await asAdmin(app)
       .post('/songs')
       .send({ title, artist: 'Writer', group: 'Test', difficulty: 9, tournamentId })
       .expect(201);
@@ -169,7 +170,7 @@ describe('Match writes (e2e)', () => {
   }
 
   async function createMatch(name: string, entrantIds: number[], songIds: number[] = []): Promise<MatchBody> {
-    const created = await request(app.getHttpServer())
+    const created = await asAdmin(app)
       .post('/matches')
       .send({
         name,
@@ -186,7 +187,7 @@ describe('Match writes (e2e)', () => {
   }
 
   async function readMatch(id: number): Promise<MatchBody> {
-    const response = await request(app.getHttpServer()).get(`/matches/${id}`).expect(200);
+    const response = await asAdmin(app).get(`/matches/${id}`).expect(200);
 
     return response.body;
   }
@@ -223,13 +224,13 @@ describe('Match writes (e2e)', () => {
   it('renames a match and replaces its entrants', async () => {
     const created = await createMatch('Editable Match', [firstEntrantId, secondEntrantId]);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .patch(`/matches/${created.id}`)
       .send({ name: 'Renamed Match' })
       .expect(204);
     expect(await readMatch(created.id)).toMatchObject({ name: 'Renamed Match' });
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .patch(`/matches/${created.id}`)
       .send({ entrantIds: [secondEntrantId] })
       .expect(204);
@@ -238,22 +239,22 @@ describe('Match writes (e2e)', () => {
 
   it('refuses to mix songs and hand scoring in the same match', async () => {
     const handScored = await createMatch('Hand Scored Match', [firstEntrantId]);
-    await request(app.getHttpServer()).post(`/matches/${handScored.id}/rounds`).send({}).expect(204);
+    await asAdmin(app).post(`/matches/${handScored.id}/rounds`).send({}).expect(204);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .post(`/matches/${handScored.id}/rounds`)
       .send({ songId })
       .expect(400);
 
     const played = await createMatch('Played Match', [firstEntrantId], [songId]);
-    await request(app.getHttpServer()).post(`/matches/${played.id}/rounds`).send({}).expect(400);
+    await asAdmin(app).post(`/matches/${played.id}/rounds`).send({}).expect(400);
   });
 
   it('ranks a played round once every player has entered a score', async () => {
     const match = await createMatch('Scored Match', [firstEntrantId, secondEntrantId], [songId]);
     const roundId = match.rounds[0].id;
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
       .send({ percentage: 99, isFailed: false })
       .expect(204);
@@ -261,20 +262,20 @@ describe('Match writes (e2e)', () => {
     expect(first.rounds[0].standings).toHaveLength(1);
     expect(first.rounds[0].standings[0].points).toBe(0);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/scores/${secondPlayerId}`)
       .send({ percentage: 98, isFailed: false })
       .expect(204);
     const points = (await readMatch(match.id)).rounds[0].standings.map((standing) => standing.points);
     expect(points.filter((value) => value > 0)).not.toHaveLength(0);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
       .send({ percentage: 50, isFailed: true })
       .expect(204);
     expect((await readMatch(match.id)).rounds[0].standings).toHaveLength(2);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .delete(`/rounds/${roundId}/standings/${firstPlayerId}`)
       .expect(204);
     const removed = await readMatch(match.id);
@@ -287,24 +288,24 @@ describe('Match writes (e2e)', () => {
     const target = await createMatch('Score Target Match', [firstEntrantId], [songId]);
     const playerId = source.entrants[0].participants[0].player.id;
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${source.rounds[0].id}/scores/${playerId}`)
       .send({ percentage: 99, isFailed: false })
       .expect(204);
 
     const scoreId = (await readMatch(source.id)).rounds[0].standings[0].score.id;
-    const available = await request(app.getHttpServer())
+    const available = await asAdmin(app)
       .get('/scores')
       .query({ songId, playerId })
       .expect(200);
     expect(available.body).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: scoreId })]));
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${source.rounds[0].id}/scores/${playerId}`)
       .send({ percentage: 99, isFailed: false, scoreId })
       .expect(204);
 
-    const conflict = await request(app.getHttpServer())
+    const conflict = await asAdmin(app)
       .put(`/rounds/${target.rounds[0].id}/scores/${playerId}`)
       .send({ percentage: 99, isFailed: false, scoreId })
       .expect(409);
@@ -319,11 +320,11 @@ describe('Match writes (e2e)', () => {
     const match = await createMatch('Scoring Strategy Match', [firstEntrantId, secondEntrantId], [songId]);
     const roundId = match.rounds[0].id;
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
         .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
         .send({ percentage: 99, isFailed: true })
         .expect(204);
-    await request(app.getHttpServer())
+    await asAdmin(app)
         .put(`/rounds/${roundId}/scores/${secondPlayerId}`)
         .send({ percentage: 98, isFailed: false })
         .expect(204);
@@ -331,7 +332,7 @@ describe('Match writes (e2e)', () => {
     const before = await readMatch(match.id);
     expect(before.rounds[0].standings.find((standing) => standing.player.id === firstPlayerId)?.points).toBe(0);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
         .patch(`/matches/${match.id}`)
         .send({ scoringSystem: 'PlacementPointsIncludingFails' })
         .expect(204);
@@ -343,22 +344,22 @@ describe('Match writes (e2e)', () => {
 
   it('states points on a hand-scored round and refuses the other kind of evidence', async () => {
     const match = await createMatch('Stated Match', [firstEntrantId, secondEntrantId]);
-    await request(app.getHttpServer()).post(`/matches/${match.id}/rounds`).send({}).expect(204);
+    await asAdmin(app).post(`/matches/${match.id}/rounds`).send({}).expect(204);
     const roundId = (await readMatch(match.id)).rounds[0].id;
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/points/${firstPlayerId}`)
       .send({ points: 3 })
       .expect(204);
     expect((await readMatch(match.id)).rounds[0].standings[0]).toMatchObject({ points: 3, score: null });
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
       .send({ percentage: 99, isFailed: false })
       .expect(400);
 
     const played = await createMatch('Played Points Match', [firstEntrantId], [songId]);
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${played.rounds[0].id}/points/${firstPlayerId}`)
       .send({ points: 3 })
       .expect(400);
@@ -368,7 +369,7 @@ describe('Match writes (e2e)', () => {
     const match = await createMatch('Song Swap Match', [firstEntrantId], [songId]);
     const roundId = match.rounds[0].id;
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}`)
       .send({ songId: otherSongId })
       .expect(204);
@@ -378,39 +379,39 @@ describe('Match writes (e2e)', () => {
     expect(swapped.rounds[0].id).not.toBe(roundId);
 
     const scoredRoundId = swapped.rounds[0].id;
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${scoredRoundId}/scores/${firstPlayerId}`)
       .send({ percentage: 90, isFailed: false })
       .expect(204);
 
-    await request(app.getHttpServer()).delete(`/rounds/${scoredRoundId}`).expect(400);
-    await request(app.getHttpServer()).put(`/rounds/${scoredRoundId}`).send({ songId }).expect(400);
+    await asAdmin(app).delete(`/rounds/${scoredRoundId}`).expect(400);
+    await asAdmin(app).put(`/rounds/${scoredRoundId}`).send({ songId }).expect(400);
     expect((await readMatch(match.id)).rounds[0].standings).toHaveLength(1);
   });
 
   it('commits a result, advances its winner, and takes the advancement back when it is reopened', async () => {
     const source = await createMatch('Advancing Source', [firstEntrantId, secondEntrantId]);
     const target = await createMatch('Advancing Target', []);
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/advancement-rules/sources/match/${source.id}`)
       .send({ rules: [{ sourcePlacement: 1, targetKind: 'match', targetId: target.id, targetSlot: 1 }] })
       .expect(204);
 
-    await request(app.getHttpServer()).post(`/matches/${source.id}/rounds`).send({}).expect(204);
+    await asAdmin(app).post(`/matches/${source.id}/rounds`).send({}).expect(204);
     const roundId = (await readMatch(source.id)).rounds[0].id;
 
-    await request(app.getHttpServer()).put(`/matches/${source.id}/result`).expect(400);
+    await asAdmin(app).put(`/matches/${source.id}/result`).expect(400);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/points/${firstPlayerId}`)
       .send({ points: 3 })
       .expect(204);
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/points/${secondPlayerId}`)
       .send({ points: 1 })
       .expect(204);
 
-    const committed = await request(app.getHttpServer()).put(`/matches/${source.id}/result`).expect(200);
+    const committed = await asAdmin(app).put(`/matches/${source.id}/result`).expect(200);
     expect(committed.body).toEqual({ startggReport: 'skipped' });
     expect((await readMatch(source.id)).matchResult.playerPoints).toEqual([
       { playerId: firstPlayerId, points: 3, placement: 1 },
@@ -418,14 +419,14 @@ describe('Match writes (e2e)', () => {
     ]);
     expect((await readMatch(target.id)).entrants.map((entrant) => entrant.id)).toEqual([firstEntrantId]);
 
-    await request(app.getHttpServer()).patch(`/matches/${source.id}`).send({ entrantIds: [] }).expect(400);
-    await request(app.getHttpServer()).put(`/matches/${source.id}/active`).send({ active: true }).expect(400);
-    await request(app.getHttpServer())
+    await asAdmin(app).patch(`/matches/${source.id}`).send({ entrantIds: [] }).expect(400);
+    await asAdmin(app).put(`/matches/${source.id}/active`).send({ active: true }).expect(400);
+    await asAdmin(app)
       .put(`/rounds/${roundId}/points/${firstPlayerId}`)
       .send({ points: 5 })
       .expect(400);
 
-    await request(app.getHttpServer()).delete(`/matches/${source.id}/result`).expect(204);
+    await asAdmin(app).delete(`/matches/${source.id}/result`).expect(204);
     expect((await readMatch(source.id)).matchResult).toBeNull();
     expect((await readMatch(target.id)).entrants).toHaveLength(0);
     await expect(dataSource.query('SELECT COUNT(*)::int AS "count" FROM "match_result"')).resolves.toEqual([{ count: 0 }]);
@@ -435,40 +436,40 @@ describe('Match writes (e2e)', () => {
     const source = await createMatch('Tied Source', [firstEntrantId, secondEntrantId]);
     const firstTarget = await createMatch('First Tie Target', []);
     const secondTarget = await createMatch('Second Tie Target', []);
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/advancement-rules/sources/match/${source.id}`)
       .send({ rules: [
         { sourcePlacement: 1, targetKind: 'match', targetId: firstTarget.id, targetSlot: 1 },
         { sourcePlacement: 2, targetKind: 'match', targetId: secondTarget.id, targetSlot: 1 },
       ] })
       .expect(204);
-    await request(app.getHttpServer()).post(`/matches/${source.id}/rounds`).send({}).expect(204);
+    await asAdmin(app).post(`/matches/${source.id}/rounds`).send({}).expect(204);
     const roundId = (await readMatch(source.id)).rounds[0].id;
-    await request(app.getHttpServer()).put(`/rounds/${roundId}/points/${firstPlayerId}`).send({ points: 1 }).expect(204);
-    await request(app.getHttpServer()).put(`/rounds/${roundId}/points/${secondPlayerId}`).send({ points: 1 }).expect(204);
+    await asAdmin(app).put(`/rounds/${roundId}/points/${firstPlayerId}`).send({ points: 1 }).expect(204);
+    await asAdmin(app).put(`/rounds/${roundId}/points/${secondPlayerId}`).send({ points: 1 }).expect(204);
 
     const tied = await readMatch(source.id);
     expect(tied.resultState).toMatchObject({
       status: 'tiebreak_required',
       ambiguousTies: [{ playerIds: [firstPlayerId, secondPlayerId], fromPlacement: 1, toPlacement: 2 }],
     });
-    await request(app.getHttpServer()).put(`/matches/${source.id}/result`).expect(400);
+    await asAdmin(app).put(`/matches/${source.id}/result`).expect(400);
 
-    const created = await request(app.getHttpServer())
+    const created = await asAdmin(app)
       .post(`/matches/${source.id}/tiebreaks`)
       .send({ playerIds: [firstPlayerId, secondPlayerId] })
       .expect(201);
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/matches/${source.id}/tiebreaks/${created.body.id}/points/${firstPlayerId}`)
       .send({ points: 2 })
       .expect(204);
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/matches/${source.id}/tiebreaks/${created.body.id}/points/${secondPlayerId}`)
       .send({ points: 3 })
       .expect(204);
 
     expect((await readMatch(source.id)).resultState.status).toBe('ready');
-    await request(app.getHttpServer()).put(`/matches/${source.id}/result`).expect(200);
+    await asAdmin(app).put(`/matches/${source.id}/result`).expect(200);
     expect((await readMatch(source.id)).matchResult.playerPoints).toEqual([
       { playerId: secondPlayerId, points: 1, placement: 1 },
       { playerId: firstPlayerId, points: 1, placement: 2 },
@@ -480,15 +481,15 @@ describe('Match writes (e2e)', () => {
   it('activates a match and deletes it with the rounds it held', async () => {
     const match = await createMatch('Disposable Match', [firstEntrantId], [songId]);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/matches/${match.id}/active`)
       .send({ active: true })
       .expect(204);
     expect((await readMatch(match.id)).active).toBe(true);
 
-    await request(app.getHttpServer()).delete(`/matches/${match.id}`).expect(204);
+    await asAdmin(app).delete(`/matches/${match.id}`).expect(204);
 
-    await request(app.getHttpServer()).get(`/matches/${match.id}`).expect(200).expect(({ body }) => {
+    await asAdmin(app).get(`/matches/${match.id}`).expect(200).expect(({ body }) => {
       expect(body).toEqual({});
     });
     await expect(
@@ -501,16 +502,16 @@ describe('Match writes (e2e)', () => {
       const match = await createMatch('Field Removal', [firstEntrantId, secondEntrantId], [songId]);
       const roundId = match.rounds[0].id;
 
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
         .send({ percentage: 95, isFailed: false })
         .expect(204);
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .put(`/rounds/${roundId}/scores/${secondPlayerId}`)
         .send({ percentage: 94, isFailed: false })
         .expect(204);
 
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .patch(`/matches/${match.id}`)
         .send({ entrantIds: [firstEntrantId] })
         .expect(204);
@@ -531,11 +532,11 @@ describe('Match writes (e2e)', () => {
       const match = await createMatch('Field Addition', [firstEntrantId, secondEntrantId], [songId]);
       const roundId = match.rounds[0].id;
 
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
         .send({ percentage: 95, isFailed: false })
         .expect(204);
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .put(`/rounds/${roundId}/scores/${secondPlayerId}`)
         .send({ percentage: 94, isFailed: false })
         .expect(204);
@@ -544,7 +545,7 @@ describe('Match writes (e2e)', () => {
       expect(settled.rounds[0].standings.some((standing) => standing.points > 0)).toBe(true);
 
       const thirdEntrantId = await addEntrant('Third Player');
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .patch(`/matches/${match.id}`)
         .send({ entrantIds: [firstEntrantId, secondEntrantId, thirdEntrantId] })
         .expect(204);
@@ -559,7 +560,7 @@ describe('Match writes (e2e)', () => {
     const roundId = match.rounds[0].id;
 
     const partial = () =>
-      request(app.getHttpServer())
+      asAdmin(app)
         .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
         .send({ percentage: 91, isFailed: false })
         .expect(204);
@@ -568,7 +569,7 @@ describe('Match writes (e2e)', () => {
 
     expect(
       await announcedBy(() =>
-        request(app.getHttpServer())
+        asAdmin(app)
           .put(`/rounds/${roundId}/scores/${secondPlayerId}`)
           .send({ percentage: 90, isFailed: false })
           .expect(204),
@@ -579,7 +580,7 @@ describe('Match writes (e2e)', () => {
 
     expect(
       await announcedBy(() =>
-        request(app.getHttpServer())
+        asAdmin(app)
           .delete(`/rounds/${roundId}/standings/${firstPlayerId}`)
           .expect(204),
       ),
@@ -611,20 +612,20 @@ describe('Match writes (e2e)', () => {
 
     expect(
       await countGraphLoadsOf(() =>
-        request(app.getHttpServer())
+        asAdmin(app)
           .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
           .send({ percentage: 95, isFailed: false })
           .expect(204),
       ),
     ).toBe(1);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/scores/${secondPlayerId}`)
       .send({ percentage: 94, isFailed: false })
       .expect(204);
 
     expect(
-      await countGraphLoadsOf(() => request(app.getHttpServer()).put(`/matches/${match.id}/result`).expect(200)),
+      await countGraphLoadsOf(() => asAdmin(app).put(`/matches/${match.id}/result`).expect(200)),
     ).toBe(1);
   });
 
@@ -634,42 +635,42 @@ describe('Match writes (e2e)', () => {
       const roundId = match.rounds[0].id;
       expect(await storedState(match.id)).toBe('open');
 
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
         .send({ percentage: 99, isFailed: false })
         .expect(204);
       expect(await storedState(match.id)).toBe('partial');
 
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .put(`/rounds/${roundId}/scores/${secondPlayerId}`)
         .send({ percentage: 98, isFailed: false })
         .expect(204);
       expect(await storedState(match.id)).toBe('ready');
 
-      await request(app.getHttpServer()).put(`/matches/${match.id}/result`).expect(200);
+      await asAdmin(app).put(`/matches/${match.id}/result`).expect(200);
       expect(await storedState(match.id)).toBe('completed');
 
-      await request(app.getHttpServer()).delete(`/matches/${match.id}/result`).expect(204);
+      await asAdmin(app).delete(`/matches/${match.id}/result`).expect(204);
       expect(await storedState(match.id)).toBe('ready');
     });
 
     it('is rewritten when a rule leaving the match makes its tie ambiguous', async () => {
       const source = await createMatch('Ambiguity Source', [firstEntrantId, secondEntrantId]);
       const target = await createMatch('Ambiguity Target', []);
-      await request(app.getHttpServer()).post(`/matches/${source.id}/rounds`).send({}).expect(204);
+      await asAdmin(app).post(`/matches/${source.id}/rounds`).send({}).expect(204);
       const roundId = (await readMatch(source.id)).rounds[0].id;
-      await request(app.getHttpServer()).put(`/rounds/${roundId}/points/${firstPlayerId}`).send({ points: 1 }).expect(204);
-      await request(app.getHttpServer()).put(`/rounds/${roundId}/points/${secondPlayerId}`).send({ points: 1 }).expect(204);
+      await asAdmin(app).put(`/rounds/${roundId}/points/${firstPlayerId}`).send({ points: 1 }).expect(204);
+      await asAdmin(app).put(`/rounds/${roundId}/points/${secondPlayerId}`).send({ points: 1 }).expect(204);
 
       expect(await storedState(source.id)).toBe('ready');
 
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .put(`/advancement-rules/sources/match/${source.id}`)
         .send({ rules: [{ sourcePlacement: 1, targetKind: 'match', targetId: target.id, targetSlot: 1 }] })
         .expect(204);
       expect(await storedState(source.id)).toBe('tiebreak_required');
 
-      await request(app.getHttpServer())
+      await asAdmin(app)
         .put(`/advancement-rules/sources/match/${source.id}`)
         .send({ rules: [] })
         .expect(204);

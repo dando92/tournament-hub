@@ -2,11 +2,12 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post
 import type { ScheduleActivityDto, ScheduleCreationDto, ScheduleEditorDto, ScheduleDto, CreatedResourceDto } from "@tournament-hub/contracts";
 
 import { RequireOpenTournament, TournamentOpenGuard } from "@tournament/shared/tournament-open.guard";
+import { RequireTournamentAccess, TournamentWriteGuard } from "@tournament/shared/tournament-write.guard";
 import { ScheduleCommands } from "./schedule.commands";
 import { ScheduleQueries } from "./schedule.queries";
 import { CreateScheduleDto, ReplaceScheduleEntriesDto, UpdateScheduleEntryTimeDto, UpdateScheduleDto } from "./schedule.requests";
 
-@UseGuards(TournamentOpenGuard)
+@UseGuards(TournamentWriteGuard, TournamentOpenGuard)
 @Controller()
 export class ScheduleController {
     constructor(
@@ -108,12 +109,14 @@ export class ScheduleController {
 
     @Post("schedules/:scheduleId/archive")
     @HttpCode(HttpStatus.NO_CONTENT)
+    @RequireTournamentAccess({ entity: "schedule", location: "params", field: "scheduleId" })
     archive(@Param("scheduleId") scheduleId: number): Promise<void> {
         return this.commands.archive(Number(scheduleId));
     }
 
     @Delete("schedules/:scheduleId/archive")
     @HttpCode(HttpStatus.NO_CONTENT)
+    @RequireTournamentAccess({ entity: "schedule", location: "params", field: "scheduleId" })
     unarchive(@Param("scheduleId") scheduleId: number): Promise<void> {
         return this.commands.unarchive(Number(scheduleId));
     }

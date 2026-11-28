@@ -1,7 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import * as request from 'supertest';
 import { Repository } from 'typeorm';
 
 import { AppModule } from '../../../src/app.module';
@@ -11,6 +10,7 @@ import {
   getTestDatabaseName,
   resetMigratedTestDatabase,
 } from '../../support/postgres-test-database';
+import { asAdmin } from '../../support/authenticated-request';
 
 const database = getTestDatabaseName('song_reads');
 
@@ -43,12 +43,12 @@ describe('Song reads (e2e)', () => {
       playerName: 'Song Reads Owner',
     };
 
-    await request(app.getHttpServer()).post('/user').send(credentials).expect(201);
+    await asAdmin(app).post('/user').send(credentials).expect(201);
     const account = await accountRepository.findOneByOrFail({ username: credentials.username });
     account.isTournamentCreator = true;
     await accountRepository.save(account);
 
-    const login = await request(app.getHttpServer())
+    const login = await asAdmin(app)
       .post('/auth/login')
       .send({ username: credentials.username, password: credentials.password })
       .expect(201);
@@ -64,7 +64,7 @@ describe('Song reads (e2e)', () => {
   });
 
   async function addTournament(name: string): Promise<number> {
-    const tournament = await request(app.getHttpServer())
+    const tournament = await asAdmin(app)
       .post('/tournaments')
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ name })
@@ -77,7 +77,7 @@ describe('Song reads (e2e)', () => {
     targetTournamentId: number,
     song: { title: string; group: string; difficulty: number; artist?: string },
   ): Promise<number> {
-    const created = await request(app.getHttpServer())
+    const created = await asAdmin(app)
       .post('/songs')
       .send({ ...song, tournamentId: targetTournamentId })
       .expect(201);
@@ -92,7 +92,7 @@ describe('Song reads (e2e)', () => {
     const later = await addSong(tournamentId, { title: 'Later Pack Song', group: 'Pack B', difficulty: 1 });
     await addSong(otherTournamentId, { title: 'Not This Tournament', group: 'Pack A', difficulty: 1 });
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .get('/songs')
       .query({ tournamentId })
       .expect(200)
@@ -111,7 +111,7 @@ describe('Song reads (e2e)', () => {
   });
 
   it('answers with nothing for a tournament that has no songs', async () => {
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .get('/songs')
       .query({ tournamentId: 999999 })
       .expect(200)

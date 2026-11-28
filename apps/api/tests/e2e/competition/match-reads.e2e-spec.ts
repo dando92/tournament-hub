@@ -1,7 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import * as request from 'supertest';
 import { DataSource, Repository } from 'typeorm';
 
 import { AppModule } from '../../../src/app.module';
@@ -11,6 +10,7 @@ import {
   getTestDatabaseName,
   resetMigratedTestDatabase,
 } from '../../support/postgres-test-database';
+import { asAdmin } from '../../support/authenticated-request';
 
 const database = getTestDatabaseName('match_reads');
 
@@ -52,25 +52,25 @@ describe('Match reads (e2e)', () => {
       playerName: 'Match Reads Owner',
     };
 
-    await request(app.getHttpServer()).post('/user').send(credentials).expect(201);
+    await asAdmin(app).post('/user').send(credentials).expect(201);
     const account = await accountRepository.findOneByOrFail({ username: credentials.username });
     account.isTournamentCreator = true;
     await accountRepository.save(account);
 
-    const login = await request(app.getHttpServer())
+    const login = await asAdmin(app)
       .post('/auth/login')
       .send({ username: credentials.username, password: credentials.password })
       .expect(201);
     accessToken = login.body.access_token;
 
-    const tournament = await request(app.getHttpServer())
+    const tournament = await asAdmin(app)
       .post('/tournaments')
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ name: 'Match Reads Tournament' })
       .expect(201);
     const tournamentId = tournament.body.id;
 
-    const division = await request(app.getHttpServer())
+    const division = await asAdmin(app)
       .post('/divisions')
       .send({ name: 'Main Division', tournamentId })
       .expect(201);
@@ -79,7 +79,7 @@ describe('Match reads (e2e)', () => {
     firstEntrantId = await addEntrant(tournamentId, 'First Player');
     secondEntrantId = await addEntrant(tournamentId, 'Second Player');
 
-    const phase = await request(app.getHttpServer())
+    const phase = await asAdmin(app)
       .post('/phases')
       .send({ name: 'Qualifiers', divisionId })
       .expect(201);
@@ -87,7 +87,7 @@ describe('Match reads (e2e)', () => {
     poolId = await addPool(phase.body.id, 'Pool A', 'A');
     otherPoolId = await addPool(phase.body.id, 'Pool B', 'B');
 
-    const song = await request(app.getHttpServer())
+    const song = await asAdmin(app)
       .post('/songs')
       .send({ title: 'Read Model', artist: 'Projection', group: 'Test', difficulty: 9, tournamentId })
       .expect(201);
@@ -97,7 +97,7 @@ describe('Match reads (e2e)', () => {
     advancingMatchId = await addMatch(poolId, 'Qualifier 2', [firstEntrantId], []);
     otherPoolMatchId = await addMatch(otherPoolId, 'Qualifier 3', [secondEntrantId], []);
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/advancement-rules/sources/match/${playedMatchId}`)
       .send({ rules: [{ sourcePlacement: 1, targetKind: 'match', targetId: advancingMatchId, targetSlot: 1 }] })
       .expect(204);
@@ -109,13 +109,13 @@ describe('Match reads (e2e)', () => {
   });
 
   async function addEntrant(tournamentId: number, playerName: string): Promise<number> {
-    const participant = await request(app.getHttpServer())
+    const participant = await asAdmin(app)
       .post(`/tournaments/${tournamentId}/participants`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ playerName })
       .expect(201);
 
-    const admitted = await request(app.getHttpServer())
+    const admitted = await asAdmin(app)
       .post(`/divisions/${divisionId}/participants`)
       .send({ participantIds: [participant.body.id] })
       .expect(201);
@@ -124,7 +124,7 @@ describe('Match reads (e2e)', () => {
   }
 
   async function addPool(phaseId: number, name: string, displayIdentifier: string): Promise<number> {
-    const pool = await request(app.getHttpServer())
+    const pool = await asAdmin(app)
       .post(`/phases/${phaseId}/phase-groups`)
       .send({ name, displayIdentifier })
       .expect(201);
@@ -133,7 +133,7 @@ describe('Match reads (e2e)', () => {
   }
 
   async function addMatch(phaseGroupId: number, name: string, entrantIds: number[], songIds: number[]): Promise<number> {
-    const match = await request(app.getHttpServer())
+    const match = await asAdmin(app)
       .post('/matches')
       .send({
         name,
@@ -150,7 +150,7 @@ describe('Match reads (e2e)', () => {
   }
 
   async function readMatch(id: number): Promise<any> {
-    const response = await request(app.getHttpServer()).get(`/matches/${id}`).expect(200);
+    const response = await asAdmin(app).get(`/matches/${id}`).expect(200);
     return response.body;
   }
 
@@ -159,7 +159,7 @@ describe('Match reads (e2e)', () => {
     const roundId = before.rounds[0].id;
     const firstPlayerId = before.entrants[0].participants[0].player.id;
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/scores/${firstPlayerId}`)
       .send({ percentage: 92.5, isFailed: false })
       .expect(204);
@@ -261,7 +261,7 @@ describe('Match reads (e2e)', () => {
   });
 
   it('projects a hand-scored round, which has points and no song', async () => {
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .post(`/matches/${otherPoolMatchId}/rounds`)
       .send({})
       .expect(204);
@@ -270,7 +270,7 @@ describe('Match reads (e2e)', () => {
     const roundId = withRound.rounds[0].id;
     const playerId = withRound.entrants[0].participants[0].player.id;
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .put(`/rounds/${roundId}/points/${playerId}`)
       .send({ points: 3 })
       .expect(204);
@@ -295,7 +295,7 @@ describe('Match reads (e2e)', () => {
   });
 
   it('reads a pool and a division at their own scopes', async () => {
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .get(`/matches/phase-group/${poolId}`)
       .expect(200)
       .expect(({ body }) => {
@@ -303,7 +303,7 @@ describe('Match reads (e2e)', () => {
         expect(body.every((match: { phaseGroupId: number }) => match.phaseGroupId === poolId)).toBe(true);
       });
 
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .get(`/matches/division/${divisionId}`)
       .expect(200)
       .expect(({ body }) => {
@@ -332,7 +332,7 @@ describe('Match reads (e2e)', () => {
       };
 
       try {
-        await request(app.getHttpServer()).get(path).expect(200);
+        await asAdmin(app).get(path).expect(200);
       } finally {
         (dataSource as unknown as { logger: unknown }).logger = logger;
       }
@@ -346,7 +346,7 @@ describe('Match reads (e2e)', () => {
   });
 
   it('answers an unknown match with no content', async () => {
-    await request(app.getHttpServer())
+    await asAdmin(app)
       .get(`/matches/${playedMatchId + 10_000}`)
       .expect(200)
       .expect(({ text }) => expect(text).toBe(''));
