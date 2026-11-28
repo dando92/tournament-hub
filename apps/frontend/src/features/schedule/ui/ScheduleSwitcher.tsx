@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { ScheduleSummary } from "@/features/schedule/model/scheduleSummary";
 import StatusIcon from "@/shared/components/ui/StatusIcon";
 import { focusRing } from "@/styles/buttonStyles";
@@ -85,10 +87,12 @@ export default function ScheduleSwitcher({
     summaries,
     selectedId,
     onSelect,
+    trailing,
 }: {
     summaries: ScheduleSummary[];
     selectedId: number | null;
     onSelect: (scheduleId: number) => void;
+    trailing?: ReactNode;
 }) {
     return (
         <div role="tablist" aria-label="Schedules" className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
@@ -101,6 +105,7 @@ export default function ScheduleSwitcher({
                     className="w-56 shrink-0"
                 />
             ))}
+            {trailing}
         </div>
     );
 }

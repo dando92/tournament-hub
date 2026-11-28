@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { faClock, faPlay } from "@fortawesome/free-solid-svg-icons";
@@ -6,6 +6,9 @@ import type { ScheduleDto } from "@tournament-hub/contracts";
 
 import { getDivisionSummary } from "@/features/division/api/division.api";
 import { divisionKeys } from "@/features/division/api/division.keys";
+import { poolRoutes } from "@/features/control-room/model/scheduleQueue";
+import { entryCaption } from "@/features/control-room/model/scheduleQueueView";
+import PoolTiebreakAwaited from "@/features/control-room/ui/PoolTiebreakAwaited";
 import { useDivisionEntrantsQuery } from "@/features/division/model/useDivisionEntrantsQuery";
 import type { TournamentDivisionOption } from "@/features/tournament/model/types";
 import { useMatches } from "@/features/match/model/useMatches";
@@ -14,6 +17,7 @@ import MatchListRow from "@/features/match/ui/MatchListRow";
 import { rowOfSummary } from "@/features/match/model/matchRow";
 import * as MatchesApi from "@/features/match/api/match.api";
 import { isScheduleBlocked, scheduleInterruptionMessage, scheduleStaleMessage, scheduleStatusLabel } from "@/features/schedule/model/scheduleStatus";
+import { buildScheduleTimeline } from "@/features/schedule/model/scheduleTiming";
 import StatusIcon from "@/shared/components/ui/StatusIcon";
 import ContextMenu, { useContextMenu } from "@/shared/components/ui/ContextMenu";
 import FormModal from "@/shared/components/ui/FormModal";
@@ -26,7 +30,7 @@ type Props = {
     tournamentId: number;
     divisions: TournamentDivisionOption[];
     busy: boolean;
-    onEdit: () => void;
+    onManage: () => void;
     onStart: () => Promise<void>;
     onStop: () => Promise<void>;
     onArchive: () => Promise<void>;
@@ -43,6 +47,8 @@ export default function ControlRoomSchedulePanel(props: Props) {
     const [committingMatchId, setCommittingMatchId] = useState<number | null>(null);
     const [timingEntry, setTimingEntry] = useState<ScheduleDto["entries"][number] | null>(null);
     const selected = schedule.entries.find((entry) => entry.id === selectedEntryId) ?? null;
+    const routes = useMemo(() => poolRoutes(props.divisions), [props.divisions]);
+    const timeline = buildScheduleTimeline(schedule);
     const staleMessage = scheduleStaleMessage(schedule);
     const blocked = isScheduleBlocked(schedule);
     const interruptionMessage = scheduleInterruptionMessage(schedule);
@@ -90,6 +96,7 @@ export default function ControlRoomSchedulePanel(props: Props) {
                     }`}
                 >
                     <strong className="text-ui-text">{blocked ? "Blocked:" : "Waiting:"}</strong> {staleMessage}
+                    <PoolTiebreakAwaited schedule={schedule} tournamentId={props.tournamentId} divisions={props.divisions} />
                 </div>
             )}
 
@@ -100,7 +107,7 @@ export default function ControlRoomSchedulePanel(props: Props) {
             )}
 
             {selected ? (
-                <SelectedMatch entry={selected} tournamentId={props.tournamentId} divisions={props.divisions} />
+                <SelectedMatch entry={selected} route={routes.get(selected.match.phaseGroupId) ?? ""} tournamentId={props.tournamentId} divisions={props.divisions} />
             ) : (
                 <p className="mt-4 rounded border border-dashed border-ui-border-strong py-8 text-center text-sm text-ui-text-mute">
                     {schedule.status === "completed" ? "Schedule completed." : "No match selected."}
@@ -110,10 +117,11 @@ export default function ControlRoomSchedulePanel(props: Props) {
             <div className="mt-4">
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ui-text-mute">Queue</h3>
                 <div className="flex flex-col gap-1">
-                    {schedule.entries.map((entry) => (
+                    {timeline.entries.map((entry) => (
                         <QueueEntryRow
                             key={entry.id}
                             entry={entry}
+                            caption={entryCaption(entry, routes.get(entry.match.phaseGroupId) ?? "")}
                             current={entry.id === schedule.currentEntryId}
                             selected={entry.id === selectedEntryId}
                             canStartFrom={schedule.status === "inactive"}
@@ -145,6 +153,7 @@ export default function ControlRoomSchedulePanel(props: Props) {
 
 function QueueEntryRow({
     entry,
+    caption,
     current,
     selected,
     canStartFrom,
@@ -157,6 +166,7 @@ function QueueEntryRow({
     onOpenMenu,
 }: {
     entry: ScheduleDto["entries"][number];
+    caption: string;
     current: boolean;
     selected: boolean;
     canStartFrom: boolean;
@@ -197,6 +207,7 @@ function QueueEntryRow({
         >
             <MatchListRow
                 match={{ ...rowOfSummary(entry.match), active: current }}
+                caption={caption}
                 activeLabel={current ? "The schedule is at this match" : "The schedule is not at this match"}
                 selected={selected}
                 routed={false}
@@ -248,22 +259,28 @@ function EditEntryTimeModal({
 
 function ScheduleActions(props: Props) {
     const { schedule, busy } = props;
+    const running = schedule.status === "running";
+
     return (
         <div className="flex flex-wrap gap-2">
-            {schedule.status === "inactive" && (
+            {schedule.status !== "completed" && (
                 <>
-                    <button type="button" className={btnSecondary} disabled={busy} onClick={props.onEdit}>
-                        Edit
-                    </button>
-                    <button type="button" className={btnPrimary} disabled={busy || schedule.entries.length === 0} onClick={() => props.onStart()}>
+                    <button type="button" className={btnPrimary} disabled={busy || running || schedule.entries.length === 0} onClick={() => props.onStart()}>
                         Start
                     </button>
+                    <button type="button" className={btnSecondary} disabled={busy || !running} onClick={() => props.onStop()}>
+                        Stop
+                    </button>
+                    <button
+                        type="button"
+                        className={btnSecondary}
+                        disabled={busy || running}
+                        title={running ? "Stop the schedule to manage it" : undefined}
+                        onClick={props.onManage}
+                    >
+                        Manage schedule
+                    </button>
                 </>
-            )}
-            {schedule.status === "running" && (
-                <button type="button" className={btnSecondary} disabled={busy} onClick={() => props.onStop()}>
-                    Stop
-                </button>
             )}
             {schedule.status === "completed" &&
                 (schedule.archivedAt ? (
@@ -279,13 +296,18 @@ function ScheduleActions(props: Props) {
     );
 }
 
-function SelectedMatch({ entry, tournamentId, divisions }: { entry: ScheduleDto["entries"][number]; tournamentId: number; divisions: TournamentDivisionOption[] }) {
+function SelectedMatch({ entry, route, tournamentId, divisions }: { entry: ScheduleDto["entries"][number]; route: string; tournamentId: number; divisions: TournamentDivisionOption[] }) {
     const divisionId = divisionIdOf(divisions, entry.match.phaseGroupId);
     if (!divisionId) {
         return <p className="mt-4 text-sm text-state-failed">Unable to locate the selected match division.</p>;
     }
 
-    return <ConnectedSelectedMatch matchId={entry.match.id} divisionId={divisionId} tournamentId={tournamentId} />;
+    return (
+        <div className="mt-4">
+            <p className="text-sm text-ui-text-mute">{route}</p>
+            <ConnectedSelectedMatch matchId={entry.match.id} divisionId={divisionId} tournamentId={tournamentId} />
+        </div>
+    );
 }
 
 function ConnectedSelectedMatch({ matchId, divisionId, tournamentId }: { matchId: number; divisionId: number; tournamentId: number }) {
@@ -295,10 +317,10 @@ function ConnectedSelectedMatch({ matchId, divisionId, tournamentId }: { matchId
     const [highlight, setHighlight] = useState({ matchId: null as number | null, phaseGroupId: null as number | null });
     const match = matches.matches.find((candidate) => candidate.id === matchId);
 
-    if (!division.data || !match) return <p className="mt-4 text-sm text-ui-text-mute">Loading selected match…</p>;
+    if (!division.data || !match) return <p className="mt-2 text-sm text-ui-text-mute">Loading selected match…</p>;
 
     return (
-        <div className="mt-4">
+        <div className="mt-2">
             <ConnectedMatchCard
                 match={match}
                 division={division.data}

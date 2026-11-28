@@ -17,6 +17,7 @@ const StructurePage = lazy(() => import("@/pages/tournament/StructurePage"));
 const ParticipantsPage = lazy(() => import("@/pages/tournament/ParticipantsPage"));
 const SongsPage = lazy(() => import("@/pages/tournament/SongsPage"));
 const ControlRoomPage = lazy(() => import("@/pages/tournament/ControlRoomPage"));
+const ManageSchedulePage = lazy(() => import("@/pages/tournament/ManageSchedulePage"));
 const StatsPage = lazy(() => import("@/pages/tournament/StatsPage"));
 const ConfigurationPage = lazy(() => import("@/pages/tournament/ConfigurationPage"));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
@@ -49,6 +50,8 @@ export default function AppRouter() {
               <Route path="participants" element={<ParticipantsPage />} />
               <Route path="songs" element={<SongsPage />} />
               <Route path="control-room" element={<ControlRoomPage />} />
+              <Route path="control-room/new" element={<ManageSchedulePage key="new" />} />
+              <Route path="control-room/:scheduleId" element={<ManageSchedulePage key="manage" />} />
               <Route path="stats" element={<StatsPage />} />
               <Route path="configuration" element={<ConfigurationPage />} />
 

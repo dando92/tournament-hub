@@ -26,7 +26,11 @@ export default function TournamentBreadcrumb({ tournamentName }: { tournamentNam
 
     if (selection.page) {
       const page = TOURNAMENT_TREE_PAGES.find((candidate) => candidate.key === selection.page);
-      trail.push({ label: page?.label ?? titleCase(selection.page) });
+      const managed = location.pathname.match(/\/control-room\/(new|\d+)\/?$/);
+      trail.push({ label: page?.label ?? titleCase(selection.page), to: managed ? tournamentPagePath(tournamentId, selection.page) : undefined });
+      if (managed) {
+        trail.push({ label: managed[1] === "new" ? "New schedule" : "Manage schedule" });
+      }
       return trail;
     }
 

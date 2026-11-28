@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "@/features/schedule/api/schedule.api";
 import { scheduleKeys } from "@/features/schedule/api/schedule.keys";
 import { usePageNotices } from "@/shared/context/PageNoticeContext";
-import type { ScheduleEditorDto, ScheduleDto, ScheduleEntryInputDto } from "@tournament-hub/contracts";
+import type { ScheduleEditorDto, ScheduleDto } from "@tournament-hub/contracts";
 
 export function useSchedules(tournamentId: number) {
     const queryClient = useQueryClient();
@@ -36,16 +36,6 @@ export function useSchedules(tournamentId: number) {
         query: schedules,
         schedules: schedules.data ?? [],
         pending: mutate.isPending,
-        create: async (input: { name: string; willStartAt: string; defaultExpectedDurationMinutes: number; matchIds: number[] }) => {
-            await api.createSchedule(tournamentId, input);
-            await Promise.all([
-                invalidate(),
-                queryClient.invalidateQueries({ queryKey: scheduleKeys.creation(tournamentId) }),
-            ]);
-        },
-        update: (scheduleId: number, name: string, willStartAt: string) => run(() => api.updateSchedule(scheduleId, name, willStartAt)),
-        remove: (scheduleId: number) => run(() => api.deleteSchedule(scheduleId)),
-        replaceEntries: (scheduleId: number, version: number, entries: ScheduleEntryInputDto[]) => run(() => api.replaceEntries(scheduleId, version, entries)),
         updateEntryTime: async (scheduleId: number, entryId: number, expectedDurationMinutes: number) => {
             try {
                 await api.updateEntryTime(scheduleId, entryId, expectedDurationMinutes);

@@ -14,6 +14,7 @@ const FADE_WIDTH = 16;
 type MatchListRowProps = {
   match: MatchRowModel;
   activeLabel?: string;
+  caption?: string;
   selected: boolean;
   routed: boolean;
   controls: boolean;
@@ -25,6 +26,7 @@ type MatchListRowProps = {
 export default function MatchListRow({
   match,
   activeLabel,
+  caption,
   selected,
   routed,
   controls,
@@ -98,11 +100,13 @@ export default function MatchListRow({
       >
         <ActiveIndicator on={match.active} label={dotLabel} />
 
-        <span
-          ref={nameViewportRef}
-          style={marqueeStyle}
-          className="min-w-0 flex-1 overflow-hidden"
-        >
+        <span className="min-w-0 flex-1 overflow-hidden">
+          {caption && <span className="block truncate text-xs tabular-nums text-ui-text-mute" title={caption}>{caption}</span>}
+          <span
+            ref={nameViewportRef}
+            style={marqueeStyle}
+            className="block min-w-0 overflow-hidden"
+          >
           <span
             ref={nameContentRef}
             className={`inline-flex w-max items-center gap-3 whitespace-nowrap ${
@@ -115,6 +119,7 @@ export default function MatchListRow({
             <span className="text-[13px] text-ui-text-mute">
               {match.subtitle ? `${match.subtitle} · ${meta}` : meta}
             </span>
+          </span>
           </span>
         </span>
       </button>
