@@ -23,6 +23,11 @@ const SCHEDULE_IDS_OF_MATCHES = `
     WHERE   entry."matchId" = ANY($1::int[])
 `;
 
+// Produced by SCHEDULE_IDS_FED_BY_PHASE_GROUP.
+type FedScheduleRow = { scheduleId: number };
+
+// The schedules holding a match this pool sends entrants to: the ones a change
+// of the pool can release.
 const SCHEDULE_IDS_FED_BY_PHASE_GROUP = `
     SELECT DISTINCT entry."scheduleId" AS "scheduleId"
     FROM    "advancement_rule" ar
@@ -215,7 +220,7 @@ export class ScheduleRunner {
     }
 
     async recalculateForPhaseGroup(phaseGroupId: number): Promise<void> {
-        const rows: Array<{ scheduleId: number }> = await this.dataSource.query(SCHEDULE_IDS_FED_BY_PHASE_GROUP, [phaseGroupId]);
+        const rows: FedScheduleRow[] = await this.dataSource.query(SCHEDULE_IDS_FED_BY_PHASE_GROUP, [phaseGroupId]);
         for (const { scheduleId } of rows) {
             await this.recalculate(scheduleId);
         }

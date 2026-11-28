@@ -11,6 +11,10 @@ const DIVISION_GRAPH: FindOptionsRelations<Division> = {
     entrants: { participants: { player: true } },
 };
 
+// Produced by POOL_WITH_COMMITTED_RESULT.
+type LockingPoolRow = { name: string };
+
+// The first pool whose committed result locks the seeding of a division.
 const POOL_WITH_COMMITTED_RESULT = `
     SELECT   pg."name" AS "name"
     FROM     "phase_group" pg
@@ -71,7 +75,7 @@ export class DivisionStore {
     }
 
     async poolLockingSeeding(divisionId: number): Promise<string | null> {
-        const rows: Array<{ name: string }> = await this.dataSource.query(POOL_WITH_COMMITTED_RESULT, [divisionId]);
+        const rows: LockingPoolRow[] = await this.dataSource.query(POOL_WITH_COMMITTED_RESULT, [divisionId]);
 
         return rows[0]?.name ?? null;
     }

@@ -107,6 +107,7 @@ const DEFAULT_PHASE_GROUP_OF_PHASE = `
 
 type PoolMemberRow = { entrantId: number; name: string; seedNum: number | null; playerId: number | null; playerName: string | null; songsPlayed: number };
 type PoolMatchRow = { matchId: number; committed: boolean; playerPoints: MatchResultEntryDto[] | null; entrantIds: number[] };
+// Produced by STANDINGS_OF_POOL.
 type PoolStandingsRow = {
     id: number;
     name: string;
@@ -118,6 +119,8 @@ type PoolStandingsRow = {
     rules: AdvancementRuleDto[];
 };
 
+// Everything a pool's placements are resolved from, in one row: its members, the
+// committed points of its matches, its tiebreaks and the rules leaving it.
 const STANDINGS_OF_POOL = `
     SELECT  pg."id"     AS "id",
             pg."name"   AS "name",

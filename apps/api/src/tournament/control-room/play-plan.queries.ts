@@ -93,6 +93,10 @@ const LANES_OF_TOURNAMENT = `
     ORDER BY    l."scheduleId"
 `;
 
+// Produced by SONGS_OF_TOURNAMENT.
+type SongRow = PlayPlanPoolSongDto;
+
+// The whole pool, so a run can be reported on a song no current match holds.
 const SONGS_OF_TOURNAMENT = `
     SELECT      so."id"    AS "songId",
                 so."title" AS "title"
@@ -101,6 +105,10 @@ const SONGS_OF_TOURNAMENT = `
     ORDER BY    so."id"
 `;
 
+// Produced by PLAYERS_OF_TOURNAMENT.
+type PlayerRow = PlayPlanPlayerDto;
+
+// Everybody registered, so a run can be reported for a player outside the current match.
 const PLAYERS_OF_TOURNAMENT = `
     SELECT DISTINCT
                 pl."id"         AS "id",
@@ -130,11 +138,15 @@ export class PlayPlanQueries {
         }));
     }
 
-    songsOf(tournamentId: number): Promise<PlayPlanPoolSongDto[]> {
-        return this.dataSource.query(SONGS_OF_TOURNAMENT, [tournamentId]);
+    async songsOf(tournamentId: number): Promise<PlayPlanPoolSongDto[]> {
+        const rows: SongRow[] = await this.dataSource.query(SONGS_OF_TOURNAMENT, [tournamentId]);
+
+        return rows;
     }
 
-    playersOf(tournamentId: number): Promise<PlayPlanPlayerDto[]> {
-        return this.dataSource.query(PLAYERS_OF_TOURNAMENT, [tournamentId]);
+    async playersOf(tournamentId: number): Promise<PlayPlanPlayerDto[]> {
+        const rows: PlayerRow[] = await this.dataSource.query(PLAYERS_OF_TOURNAMENT, [tournamentId]);
+
+        return rows;
     }
 }
