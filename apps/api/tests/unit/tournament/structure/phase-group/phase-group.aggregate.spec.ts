@@ -287,6 +287,19 @@ describe('PhaseGroupAggregate result lifecycle', () => {
     expect(frozen.placements.map((each) => each.id)).toEqual([3]);
   });
 
+  it('can be reopened only when a tiebreak decided it', () => {
+    const tied = running([committed(1, [3, 1, 2]), committed(2, [1, 3, 0])]);
+    expect(() => tied.assertReopenable()).toThrow('has no result to reopen');
+
+    tied.addTiebreak('DivisionSeed', [players[0], players[1]]);
+    tied.resolve();
+    expect(() => tied.assertReopenable()).not.toThrow();
+
+    const plain = running([committed(1, [3, 2, 1])]);
+    plain.resolve();
+    expect(() => plain.assertReopenable()).toThrow('decided without a tiebreak');
+  });
+
   it('drops the frozen result and invalidates its attempts when reopened', () => {
     const tied = running([committed(1, [3, 1, 2]), committed(2, [1, 3, 0])]);
     tied.resolve();

@@ -208,6 +208,15 @@ export class PhaseGroupAggregate {
         return false;
     }
 
+    assertReopenable(): void {
+        if (!this.isFrozen) {
+            throw new BadRequestException(`Pool ${this.phaseGroup.id} has no result to reopen`);
+        }
+        if (!this.isDecidedByTiebreak) {
+            throw new BadRequestException(`Pool ${this.phaseGroup.id} was decided without a tiebreak; reopen one of its matches to change its result`);
+        }
+    }
+
     reopen(): void {
         this.phaseGroup.result = null;
         this.phaseGroup.state = 'active';

@@ -16,6 +16,7 @@ import { AccountQueries } from '@account/account.queries';
 import { CreateAccountPlayerDto } from '@account/account.requests';
 import { AdminGuard } from '@auth/guards/admin.guard';
 import { JwtAuthGuard } from '@auth/guards/jwt-auth.guard';
+import { RegistrationOpenGuard } from '@auth/guards/registration-open.guard';
 import { CreatorOrAdminGuard } from '@auth/guards/owner-or-admin.guard';
 
 @Controller('user')
@@ -26,12 +27,8 @@ export class AccountController {
     ) {}
 
     @Post()
+    @UseGuards(RegistrationOpenGuard)
     create(@Body(new ValidationPipe()) dto: CreateAccountPlayerDto) {
-        // ponytail: sign-up is closed unless REGISTRATION_OPEN=true; replace with an invite flow if accounts are needed again
-        if (process.env.REGISTRATION_OPEN !== 'true') {
-            throw new ForbiddenException('Registration is closed.');
-        }
-
         return this.commands.create(dto);
     }
 

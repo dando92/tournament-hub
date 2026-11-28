@@ -65,13 +65,7 @@ export class PhaseGroupCommands {
 
     async reopenResult(phaseGroupId: number): Promise<void> {
         const phaseGroup = await this.store.loadOrFail(phaseGroupId);
-        if (!phaseGroup.isFrozen) {
-            throw new BadRequestException(`Pool ${phaseGroupId} has no result to reopen`);
-        }
-        if (!phaseGroup.isDecidedByTiebreak) {
-            throw new BadRequestException(`Pool ${phaseGroupId} was decided without a tiebreak; reopen one of its matches to change its result`);
-        }
-
+        phaseGroup.assertReopenable();
         await this.rollbackGuard.assertPoolCanReopen(phaseGroup);
         await this.advancement.reopenPoolResult(phaseGroupId);
     }
