@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { toast } from "react-toastify";
 import axios from "axios";
 import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -17,6 +18,15 @@ axios.interceptors.request.use((config) => {
     config.headers["Authorization"] = `Bearer ${token}`;
   }
   return config;
+});
+
+// The API refuses every write without a valid session, so a token that expired
+// mid-event has to say so. Nothing navigates: an unsaved draft stays on screen.
+axios.interceptors.response.use(undefined, (error) => {
+  if (error?.response?.status === 401 && localStorage.getItem("access_token") && !String(error.config?.url).startsWith("auth/")) {
+    toast.error("Your session has expired. Sign in again in another tab, then retry.", { toastId: "session-expired", autoClose: false });
+  }
+  return Promise.reject(error);
 });
 
 // Remote state is refetched when something says it changed — a mutation or a
