@@ -4,7 +4,8 @@ import { DataSource } from 'typeorm';
 import { DivisionPlacementsDto, PlayerStatsRowDto, SongStatsRowDto } from '@tournament-hub/contracts';
 import type { AdvancementCompetitionKind, EntrantStatus, MatchResultEntryDto } from '@tournament-hub/contracts';
 
-import { resolvePlacements } from '@tournament/competition/placement/placement.resolver';
+import { isPoolDecided, poolPoints, resolveResult } from '@tournament/competition/placement/result-resolver';
+import { AttemptRecord } from '@tournament/competition/placement/tiebreak-attempts';
 import { DivisionPlacementInput, PlacementCompetition, PlacementEntrant, resolveDivisionPlacements } from '@tournament/stats/division-placements.resolver';
 
 const DIVISIONS_OF_TOURNAMENT = `
@@ -40,8 +41,8 @@ const POOLS_OF_DIVISIONS = `
                     'sequence', t."sequence",
                     'invalidated', t."invalidated",
                     'kind', t."kind",
-                    'entries', (
-                        SELECT  COALESCE(json_agg(json_build_object('playerId', ts."playerId", 'value', ts."value")), '[]'::json)
+                    'standings', (
+                        SELECT  COALESCE(json_agg(json_build_object('player', json_build_object('id', ts."playerId"), 'value', ts."value")), '[]'::json)
                         FROM    "tiebreak_standing" ts
                         WHERE   ts."tiebreakId" = t."id"
                     )
@@ -208,8 +209,7 @@ const BEST_RUNS_OF_TOURNAMENT = `
 type DivisionRow = { divisionId: number; divisionName: string };
 type GradeMixRow = { quad: number; star: number; s: number; a: number; b: number; failed: number };
 type MatchRow = { divisionId: number; matchId: number; name: string; phaseGroupId: number; decided: boolean; playerPoints: MatchResultEntryDto[] | null };
-type PoolAttemptRow = { id: number; sequence: number; invalidated: boolean; kind: string; entries: Array<{ playerId: number; value: string | number | null }> };
-type PoolRow = { divisionId: number; phaseGroupId: number; name: string; result: MatchResultEntryDto[] | null; tiebreaks: PoolAttemptRow[] };
+type PoolRow = { divisionId: number; phaseGroupId: number; name: string; result: MatchResultEntryDto[] | null; tiebreaks: AttemptRecord[] };
 type MatchEntrantRow = { divisionId: number; matchId: number; entrantId: number };
 type PoolSeatRow = { divisionId: number; phaseGroupId: number; entrantId: number };
 type RuleRow = {
@@ -403,7 +403,7 @@ function assembleDivision(division: DivisionRow, totals: Map<number, TotalsRow>,
     const poolCompetitions: PlacementCompetition[] = rows.pools.map((pool) => {
         const own = rows.matches.filter((match) => match.phaseGroupId === pool.phaseGroupId);
         const seated = rows.poolSeats.filter((seat) => seat.phaseGroupId === pool.phaseGroupId).map((seat) => seat.entrantId);
-        const decided = own.length > 0 && own.every((match) => match.decided);
+        const decided = isPoolDecided(own.map((match) => ({ committed: match.decided })));
         const entrantIds = [...new Set([...own.flatMap((match) => entrantsOfMatch.get(match.matchId) ?? []), ...seated])];
         const placements = (pool.result ?? (decided ? livePoolResult(pool, own, entrantsOfMatch, playerOfEntrant, seedOfPlayer, rows.rules) : []))
             .map((entry) => ({ entrantId: entrantByPlayer.get(entry.playerId), placement: entry.placement }))
@@ -456,25 +456,12 @@ function livePoolResult(
     seedOfPlayer: Map<number, number | null>,
     rules: RuleRow[],
 ): MatchResultEntryDto[] {
-    const totals = new Map<number, number>();
-    for (const match of matches) {
-        const points = new Map((match.playerPoints ?? []).map((entry) => [entry.playerId, entry.points]));
-        for (const entrantId of entrantsOfMatch.get(match.matchId) ?? []) {
-            const playerId = playerOfEntrant.get(entrantId);
-            if (playerId !== undefined) {
-                totals.set(playerId, (totals.get(playerId) ?? 0) + (points.get(playerId) ?? 0));
-            }
-        }
-    }
-
-    const attempts = pool.tiebreaks.map((attempt) => ({
-        id: attempt.id,
-        sequence: attempt.sequence,
-        invalidated: attempt.invalidated,
-        complete: attempt.entries.length >= 2 && (attempt.kind === 'automatic' || attempt.entries.some((entry) => Number(entry.value ?? 0) > 0)),
-        entries: attempt.entries.map((entry) => ({ playerId: entry.playerId, value: entry.value === null ? null : Number(entry.value), isFailed: null })),
+    const records = matches.map((match) => ({
+        committed: match.decided,
+        playerIds: (entrantsOfMatch.get(match.matchId) ?? []).map((entrantId) => playerOfEntrant.get(entrantId)).filter(Boolean),
+        playerPoints: match.playerPoints,
     }));
     const outgoing = rules.filter((rule) => rule.sourceKind === 'phase_group' && rule.sourceId === pool.phaseGroupId);
 
-    return resolvePlacements([...totals].map(([playerId, points]) => ({ playerId, points, seed: seedOfPlayer.get(playerId) ?? null })), attempts, outgoing).entries;
+    return resolveResult(poolPoints(records, (playerId) => seedOfPlayer.get(playerId) ?? null), pool.tiebreaks, outgoing).entries;
 }

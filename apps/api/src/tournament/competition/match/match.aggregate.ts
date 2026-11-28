@@ -15,11 +15,10 @@ import {
 import type { MatchState } from '@tournament-hub/persistence';
 import type { MatchResultStateDto, TiebreakAlgorithm } from '@tournament-hub/contracts';
 import type { ScoringSystemProvider, ScoringSystemType } from '@tournament-hub/scoring';
-import { PlacementPointEntry, placementStatus, resolvePlacements } from '@tournament/competition/placement/placement.resolver';
+import { averagePercentage, matchPoints, resolveResult, SeededPlayer } from '@tournament/competition/placement/result-resolver';
 import { computeTiebreakValues } from '@tournament/competition/placement/tiebreak-algorithms';
 import {
     AttemptRequest,
-    attemptInputs,
     attemptOf,
     attemptStandingOf,
     clearAttemptStanding,
@@ -120,11 +119,7 @@ export class MatchAggregate {
     }
 
     private calculatedResultState(): MatchResultStateDto {
-        const points = this.calculatePoints();
-        if (!points) return { status: 'incomplete', entries: [], ambiguousTies: [] };
-
-        const resolution = resolvePlacements(points, attemptInputs(this.tiebreaks), this.outgoingAdvancementRules());
-        return { status: placementStatus(resolution), ...resolution };
+        return resolveResult(matchPoints(this.rounds, this.seededPlayers()), this.tiebreaks, this.outgoingAdvancementRules());
     }
 
     get state(): MatchState {
@@ -439,50 +434,8 @@ export class MatchAggregate {
         );
     }
 
-    private get countedRounds(): Round[] {
-        return this.rounds.filter((round) => round.counted !== false);
-    }
-
-    private calculatePoints(): PlacementPointEntry[] | null {
-        const playerIds = this.singlesPlayerIds();
-        if (playerIds.length === 0 || this.countedRounds.length === 0) return null;
-
-        const everyRoundSettled = this.countedRounds.every((round) =>
-            round.song
-                ? playerIds.every((playerId) =>
-                    (round.standings ?? []).some((standing) => standing.player.id === playerId),
-                )
-                : (round.standings ?? []).some((standing) => standing.points > 0),
-        );
-        if (!everyRoundSettled) return null;
-
-        const playerPoints = playerIds.map((playerId) => ({
-            playerId,
-            points: this.countedRounds.reduce((total, round) => {
-                const standing = (round.standings ?? []).find((candidate) => candidate.player.id === playerId);
-
-                return total + (standing?.points ?? 0);
-            }, 0),
-            averagePercentage: this.averagePercentageOf(playerId),
-            seed: this.seedOf(playerId),
-        }));
-
-        return playerPoints;
-    }
-
-    private averagePercentageOf(playerId: number): number | null {
-        const percentages = this.countedRounds
-            .flatMap((round) => round.standings ?? [])
-            .filter((standing) => standing.player?.id === playerId)
-            .filter(isPlayed)
-            .filter((standing) => !standing.score.isFailed)
-            .map((standing) => Number(standing.score.percentage));
-
-        if (percentages.length === 0) {
-            return null;
-        }
-
-        return percentages.reduce((total, percentage) => total + percentage, 0) / percentages.length;
+    private seededPlayers(): SeededPlayer[] {
+        return this.singlesPlayerIds().map((playerId) => ({ playerId, seed: this.seedOf(playerId) }));
     }
 
     private seedOf(playerId: number): number | null {
@@ -492,7 +445,7 @@ export class MatchAggregate {
     }
 
     private automaticValues(algorithm: TiebreakAlgorithm, players: Player[]): Map<number, number | null> {
-        const evidence = players.map((player) => ({ playerId: player.id, averagePercentage: this.averagePercentageOf(player.id), seed: this.seedOf(player.id) }));
+        const evidence = players.map((player) => ({ playerId: player.id, averagePercentage: averagePercentage(this.rounds, player.id), seed: this.seedOf(player.id) }));
 
         return computeTiebreakValues(algorithm, evidence);
     }

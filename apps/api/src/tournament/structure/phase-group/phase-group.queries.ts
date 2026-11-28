@@ -3,7 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { AdvancementRuleDto, MatchResultEntryDto, PhaseGroupEntrantDto, PhaseGroupState, PoolStandingsDto, TiebreakDto } from '@tournament-hub/contracts';
 
-import { placementStatus, resolvePlacements } from '@tournament/competition/placement/placement.resolver';
+import { isPoolDecided, poolPoints, resolveResult } from '@tournament/competition/placement/result-resolver';
 import { PhaseGroupAddress } from '@tournament/structure/phase-group/phase-group.aggregate';
 
 type PhaseGroupEntrantRow = PhaseGroupEntrantDto;
@@ -213,39 +213,27 @@ const STANDINGS_OF_POOL = `
     WHERE   pg."id" = $1
 `;
 
-// Mirrors PhaseGroupAggregate.resultState over the projected rows; both must
-// agree. Before every match is committed the order is provisional and no tie
-// is asked about.
+// Before every match is committed the order is provisional: it lists whoever is
+// seated, asks about no tie and never names an advancement.
 function poolStandings(row: PoolStandingsRow): PoolStandingsDto {
     const tiebreaks = row.tiebreaks.map((tiebreak) => ({
         ...tiebreak,
         standings: tiebreak.standings.map((standing) => ({ ...standing, value: standing.value === null ? null : Number(standing.value) })),
     }));
-    const decided = row.matches.length > 0 && row.matches.every((match) => match.committed);
     const playerOfEntrant = new Map(row.members.map((member) => [member.entrantId, member.playerId]));
-    const totals = new Map(row.members.filter((member) => member.playerId !== null).map((member) => [member.playerId, 0]));
-    for (const match of row.matches) {
-        const points = new Map((match.playerPoints ?? []).map((entry) => [entry.playerId, entry.points]));
-        for (const entrantId of match.entrantIds) {
-            const playerId = playerOfEntrant.get(entrantId);
-            if (playerId) {
-                totals.set(playerId, (totals.get(playerId) ?? 0) + (points.get(playerId) ?? 0));
-            }
-        }
-    }
-
     const seeds = new Map(row.members.map((member) => [member.playerId, member.seedNum]));
-    const attempts = tiebreaks.map((tiebreak) => ({
-        id: tiebreak.id,
-        sequence: tiebreak.sequence,
-        invalidated: tiebreak.invalidated,
-        complete: tiebreak.standings.length >= 2 && (tiebreak.kind === 'automatic' || tiebreak.standings.some((standing) => (standing.value ?? 0) > 0)),
-        entries: tiebreak.standings.map((standing) => ({ playerId: standing.player.id, value: standing.value, isFailed: null })),
+    const matches = row.matches.map((match) => ({
+        committed: match.committed,
+        playerIds: match.entrantIds.map((entrantId) => playerOfEntrant.get(entrantId)).filter(Boolean),
+        playerPoints: match.playerPoints,
     }));
-    const live = resolvePlacements([...totals].map(([playerId, points]) => ({ playerId, points, seed: seeds.get(playerId) ?? null })), attempts, decided ? row.rules : []);
+    const decided = isPoolDecided(matches);
+    const seated = { committed: false, playerIds: row.members.map((member) => member.playerId).filter(Boolean), playerPoints: null };
+    const points = poolPoints(decided ? matches : [...matches, seated], (playerId) => seeds.get(playerId) ?? null);
+    const live = resolveResult(points, row.tiebreaks, decided ? row.rules : []);
     const entries = row.result ?? live.entries;
     const placementOf = new Map(entries.map((entry, index) => [entry.playerId, { placement: entry.placement, index }]));
-    const status = row.result ? 'completed' : decided ? placementStatus(live) : 'incomplete';
+    const status = row.result ? 'completed' : decided ? live.status : 'incomplete';
 
     return {
         phaseGroupId: row.id,

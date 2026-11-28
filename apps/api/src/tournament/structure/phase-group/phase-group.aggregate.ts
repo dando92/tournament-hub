@@ -2,9 +2,9 @@ import { BadRequestException } from '@nestjs/common';
 import { AdvancementRule, Entrant, Phase, PhaseGroup, PhaseGroupEntrant, PhaseGroupState, Player, Tiebreak } from '@tournament-hub/persistence';
 import type { MatchResultStateDto, TiebreakAlgorithm } from '@tournament-hub/contracts';
 
-import { PlacementPointEntry, placementStatus, resolvePlacements } from '@tournament/competition/placement/placement.resolver';
+import { isPoolDecided, PoolMatchRecord, poolPoints, resolveResult } from '@tournament/competition/placement/result-resolver';
 import { computeTiebreakValues } from '@tournament/competition/placement/tiebreak-algorithms';
-import { attemptInputs, attemptOf, clearAttemptStanding, invalidateAttempts, openAttempt, stateAttemptValue } from '@tournament/competition/placement/tiebreak-attempts';
+import { attemptOf, clearAttemptStanding, invalidateAttempts, openAttempt, stateAttemptValue } from '@tournament/competition/placement/tiebreak-attempts';
 
 export type PhaseGroupAddress = {
     tournamentId: number;
@@ -101,9 +101,7 @@ export class PhaseGroupAggregate {
     }
 
     get isDecided(): boolean {
-        const matches = this.phaseGroup.matches ?? [];
-
-        return matches.length > 0 && matches.every((match) => Boolean(match.matchResult));
+        return isPoolDecided(this.matchRecords());
     }
 
     get isFrozen(): boolean {
@@ -123,15 +121,10 @@ export class PhaseGroupAggregate {
             return { status: 'completed', entries: this.phaseGroup.result, ambiguousTies: [] };
         }
 
-        const points = this.pointEntries();
-        if (!points) {
-            return { status: 'incomplete', entries: [], ambiguousTies: [] };
-        }
-
+        const points = this.isDecided ? poolPoints(this.matchRecords(), (playerId) => this.seedOf(playerId)) : null;
         const rules = this.advancementRules.filter((rule) => rule.sourceKind === 'phase_group' && rule.sourceId === this.phaseGroup.id);
-        const resolution = resolvePlacements(points, attemptInputs(this.tiebreaks), rules);
 
-        return { status: placementStatus(resolution), ...resolution };
+        return resolveResult(points, this.tiebreaks, rules);
     }
 
     // Entrants in placement order: the frozen result once there is one.
@@ -274,25 +267,12 @@ export class PhaseGroupAggregate {
         return this.matchEntrants().find((entrant) => entrant.participants?.[0]?.player?.id === playerId)?.seedNum ?? null;
     }
 
-    // A pool's points are the committed points of its matches, so it has none
-    // until every match is committed.
-    private pointEntries(): PlacementPointEntry[] | null {
-        if (!this.isDecided) {
-            return null;
-        }
-
-        const totals = new Map<number, number>();
-        for (const match of this.phaseGroup.matches ?? []) {
-            const points = new Map((match.matchResult?.playerPoints ?? []).map((entry) => [entry.playerId, entry.points]));
-            for (const entrant of match.entrants ?? []) {
-                const playerId = entrant.participants?.[0]?.player?.id;
-                if (playerId) {
-                    totals.set(playerId, (totals.get(playerId) ?? 0) + (points.get(playerId) ?? 0));
-                }
-            }
-        }
-
-        return [...totals].map(([playerId, points]) => ({ playerId, points, seed: this.seedOf(playerId) }));
+    private matchRecords(): PoolMatchRecord[] {
+        return (this.phaseGroup.matches ?? []).map((match) => ({
+            committed: Boolean(match.matchResult),
+            playerIds: (match.entrants ?? []).map((entrant) => entrant.participants?.[0]?.player?.id).filter(Boolean),
+            playerPoints: match.matchResult?.playerPoints ?? null,
+        }));
     }
 
     private newSeat(entrant: Entrant): PhaseGroupEntrant {

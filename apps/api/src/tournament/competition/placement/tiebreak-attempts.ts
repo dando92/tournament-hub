@@ -1,8 +1,17 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Player, Song, Tiebreak, TiebreakStanding } from '@tournament-hub/persistence';
-import type { MatchPlacementTieDto, TiebreakAlgorithm } from '@tournament-hub/contracts';
+import type { MatchPlacementTieDto, TiebreakAlgorithm, TiebreakKind } from '@tournament-hub/contracts';
 
 import { TiebreakPlacementInput } from '@tournament/competition/placement/placement.resolver';
+
+// An attempt as an entity or as a projected row: both are resolved the same way.
+export type AttemptRecord = {
+    id?: number;
+    sequence: number;
+    invalidated: boolean;
+    kind: TiebreakKind;
+    standings?: Array<{ player: { id: number }; score?: { percentage: number | string; isFailed: boolean } | null; value?: number | string | null }>;
+};
 
 export type AttemptRequest = {
     song: Song | null;
@@ -15,7 +24,11 @@ function sameIds(left: number[], right: number[]): boolean {
     return left.length === right.length && left.every((id) => ids.has(id));
 }
 
-export function isAttemptComplete(tiebreak: Tiebreak): boolean {
+function numberOrNull(value: number | string | null | undefined): number | null {
+    return value === null || value === undefined ? null : Number(value);
+}
+
+export function isAttemptComplete(tiebreak: AttemptRecord): boolean {
     const standings = tiebreak.standings ?? [];
     if (standings.length < 2) {
         return false;
@@ -24,10 +37,10 @@ export function isAttemptComplete(tiebreak: Tiebreak): boolean {
         return true;
     }
 
-    return tiebreak.kind === 'song' ? standings.every((standing) => Boolean(standing.score)) : standings.some((standing) => (standing.value ?? 0) > 0);
+    return tiebreak.kind === 'song' ? standings.every((standing) => Boolean(standing.score)) : standings.some((standing) => Number(standing.value ?? 0) > 0);
 }
 
-export function attemptInputs(tiebreaks: Tiebreak[]): TiebreakPlacementInput[] {
+export function attemptInputs(tiebreaks: AttemptRecord[]): TiebreakPlacementInput[] {
     return tiebreaks.map((tiebreak) => ({
         id: tiebreak.id ?? 0,
         sequence: tiebreak.sequence,
@@ -35,7 +48,7 @@ export function attemptInputs(tiebreaks: Tiebreak[]): TiebreakPlacementInput[] {
         complete: isAttemptComplete(tiebreak),
         entries: (tiebreak.standings ?? []).map((standing) => ({
             playerId: standing.player.id,
-            value: tiebreak.kind === 'song' ? Number(standing.score?.percentage ?? 0) : standing.value ?? null,
+            value: tiebreak.kind === 'song' ? Number(standing.score?.percentage ?? 0) : numberOrNull(standing.value),
             isFailed: tiebreak.kind === 'song' ? standing.score?.isFailed ?? null : null,
         })),
     }));

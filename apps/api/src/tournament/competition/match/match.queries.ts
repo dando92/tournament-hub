@@ -15,7 +15,7 @@ import {
     TiebreakDto,
     PlayerRefDto,
 } from '@tournament-hub/contracts';
-import { placementStatus, resolvePlacements } from '@tournament/competition/placement/placement.resolver';
+import { matchPoints, resolveResult } from '@tournament/competition/placement/result-resolver';
 
 type MatchScope = 'match' | 'ids' | 'phaseGroup' | 'division' | 'tournament';
 
@@ -396,7 +396,6 @@ const MATCH_EXISTS = `
     WHERE   m."id" = $1
 `;
 
-// Mirrors MatchAggregate.resultState over the projected rows; both must agree.
 function projectedResultState(row: MatchRow, rules: AdvancementRuleDto[]): MatchResultStateDto {
     if (row.matchResultId !== null) {
         return { status: 'completed', entries: row.matchResultPlayerPoints ?? [], ambiguousTies: [] };
@@ -406,54 +405,8 @@ function projectedResultState(row: MatchRow, rules: AdvancementRuleDto[]): Match
         .filter((entrant) => entrant.type === 'player')
         .map((entrant) => ({ playerId: entrant.participants?.[0]?.player?.id, seed: entrant.seedNum ?? null }))
         .filter((player) => Boolean(player.playerId));
-    const counted = row.rounds.filter((round) => round.counted);
-    if (players.length === 0 || counted.length === 0) {
-        return { status: 'incomplete', entries: [], ambiguousTies: [] };
-    }
 
-    const settled = counted.every((round) => round.song
-        ? players.every(({ playerId }) => round.standings.some((standing) => standing.player.id === playerId))
-        : round.standings.some((standing) => standing.points > 0));
-    if (!settled) return { status: 'incomplete', entries: [], ambiguousTies: [] };
-
-    const points = players.map(({ playerId, seed }) => {
-        const standings = counted.flatMap((round) => round.standings.filter((standing) => standing.player.id === playerId));
-        const percentages = standings.filter((standing) => standing.score && !standing.score.isFailed).map((standing) => Number(standing.score.percentage));
-
-        return {
-            playerId,
-            points: standings.reduce((total, standing) => total + standing.points, 0),
-            averagePercentage: percentages.length === 0 ? null : percentages.reduce((total, percentage) => total + percentage, 0) / percentages.length,
-            seed,
-        };
-    });
-    const tiebreaks = row.tiebreaks.map((tiebreak) => ({
-        id: tiebreak.id,
-        sequence: tiebreak.sequence,
-        invalidated: tiebreak.invalidated,
-        complete: isProjectedAttemptComplete(tiebreak),
-        entries: tiebreak.standings.map((standing) => ({
-            playerId: standing.player.id,
-            value: tiebreak.kind === 'song' ? Number(standing.score?.percentage ?? 0) : standing.value === null ? null : Number(standing.value),
-            isFailed: tiebreak.kind === 'song' ? standing.score?.isFailed ?? null : null,
-        })),
-    }));
-    const resolution = resolvePlacements(points, tiebreaks, rules.filter((rule) => rule.sourceKind === 'match' && rule.sourceId === row.id));
-
-    return { status: placementStatus(resolution), ...resolution };
-}
-
-function isProjectedAttemptComplete(tiebreak: TiebreakDto): boolean {
-    if (tiebreak.standings.length < 2) {
-        return false;
-    }
-    if (tiebreak.kind === 'automatic') {
-        return true;
-    }
-
-    return tiebreak.kind === 'song'
-        ? tiebreak.standings.every((standing) => Boolean(standing.score))
-        : tiebreak.standings.some((standing) => Number(standing.value ?? 0) > 0);
+    return resolveResult(matchPoints(row.rounds, players), row.tiebreaks, rules.filter((rule) => rule.sourceKind === 'match' && rule.sourceId === row.id));
 }
 
 function toSummary(row: MatchSummaryRow, incomingRules: AdvancementRuleDto[]): MatchSummaryDto {
