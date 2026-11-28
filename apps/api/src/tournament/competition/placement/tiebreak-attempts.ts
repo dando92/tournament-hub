@@ -10,7 +10,9 @@ export type AttemptRequest = {
 };
 
 function sameIds(left: number[], right: number[]): boolean {
-    return left.length === right.length && [...left].sort((a, b) => a - b).every((id, index) => id === right[index]);
+    const ids = new Set(right);
+
+    return left.length === right.length && left.every((id) => ids.has(id));
 }
 
 export function isAttemptComplete(tiebreak: Tiebreak): boolean {
