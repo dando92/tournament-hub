@@ -281,7 +281,7 @@ describe('Phase group writes (e2e)', () => {
     (dataSource as unknown as { logger: unknown }).logger = {
       ...logger,
       logQuery: (query: string) => {
-        if (query.includes('"distinctAlias"."PhaseGroup_id"')) loads += 1;
+        if (/ FROM "phase_group" "PhaseGroup" .*LIMIT 1$/.test(query)) loads += 1;
       },
     };
 

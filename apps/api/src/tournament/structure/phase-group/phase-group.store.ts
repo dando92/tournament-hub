@@ -28,7 +28,7 @@ export class PhaseGroupStore {
     ) {}
 
     async load(id: number): Promise<PhaseGroupAggregate | null> {
-        const phaseGroup = await this.phaseGroups.findOne({ where: { id }, relations: PHASE_GROUP_GRAPH });
+        const phaseGroup = await this.phaseGroups.findOne({ where: { id }, relations: PHASE_GROUP_GRAPH, relationLoadStrategy: 'query' });
         if (!phaseGroup) {
             return null;
         }
