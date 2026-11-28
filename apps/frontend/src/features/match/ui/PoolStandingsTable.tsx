@@ -3,7 +3,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMinus, faPlus, faRotateLeft } from "@fortawesome/free-solid-svg-icons";
 
 import { usePoolStandings } from "@/features/match/model/usePoolStandings";
-import { canBreakTie, formatAutomaticValue, tiebreakLabel } from "@/features/match/model/tiebreaks";
+import { poolStandingsView } from "@/features/match/model/poolStandingsView";
+import { formatAutomaticValue, tiebreakLabel } from "@/features/match/model/tiebreaks";
 import TiebreakModal from "@/features/match/ui/TiebreakModal";
 import DeleteConfirmButton from "@/shared/components/ui/DeleteConfirmButton";
 import StatusIcon from "@/shared/components/ui/StatusIcon";
@@ -35,13 +36,8 @@ export default function PoolStandingsTable({ phaseGroupId, controls, tournamentI
     return <p className="py-6 text-center text-sm text-ui-text-mute">{pool.loading ? "Loading standings…" : "No standings for this pool."}</p>;
   }
 
-  const editable = controls && standings.status !== "completed";
+  const { editable, canBreak, canReopen, tiedPlayerIds, destinationOf } = poolStandingsView(standings, controls);
   const status = STATUS[standings.status];
-  const routeOf = (placement: number | null) => standings.advancementRules.find((rule) => rule.sourcePlacement === placement);
-  const tiedPlayers = new Set(standings.ambiguousTies.flatMap((tie) => tie.playerIds));
-  const canBreak = controls && standings.status === "tiebreak_required" && canBreakTie(standings.ambiguousTies, standings.tiebreaks);
-  // Only a tiebreak can be redone here; a different result needs one of its matches reopened.
-  const canReopen = controls && standings.status === "completed" && standings.tiebreaks.some((tiebreak) => !tiebreak.invalidated);
 
   return (
     <div className="flex flex-col gap-2">
@@ -100,8 +96,7 @@ export default function PoolStandingsTable({ phaseGroupId, controls, tournamentI
           </thead>
           <tbody>
             {standings.rows.map((row) => {
-              const route = routeOf(row.placement);
-              const tied = row.player !== null && tiedPlayers.has(row.player.id);
+              const tied = row.player !== null && tiedPlayerIds.has(row.player.id);
 
               return (
                 <tr key={row.entrantId} className={`border-t border-ui-separator ${tied ? "bg-state-pending/10" : ""}`}>
@@ -143,7 +138,7 @@ export default function PoolStandingsTable({ phaseGroupId, controls, tournamentI
                     );
                   })}
                   <td className="border-l border-ui-border px-3 py-2 text-ui-text-soft">
-                    {tied ? <span className="text-state-pending">Held by the tie</span> : route ? `${route.targetName ?? route.targetKind} · slot ${route.targetSlot}` : "—"}
+                    {tied ? <span className="text-state-pending">Held by the tie</span> : destinationOf(row.placement) ?? "—"}
                   </td>
                 </tr>
               );

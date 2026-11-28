@@ -100,3 +100,21 @@ export function getCommitBlocker(match: Match): string | null {
 export function getActiveLabel(active: boolean): string {
   return active ? "Match active" : "Match not active";
 }
+
+export function getScopeProgress(matches: Match[]): { status: Status; completed: number; total: number } {
+  const progress = matches.map(getMatchProgress);
+  const completed = progress.filter((value) => value === "completed").length;
+
+  return { status: scopeStatus(progress, completed === matches.length), completed, total: matches.length };
+}
+
+function scopeStatus(progress: MatchProgress[], allCompleted: boolean): Status {
+  if (allCompleted) {
+    return "done";
+  }
+  if (progress.some((value) => value === "tiebreakRequired" || value === "tiebreakInProgress" || value === "readyToCommit")) {
+    return "pending";
+  }
+
+  return progress.some((value) => value !== "empty") ? "running" : "idle";
+}

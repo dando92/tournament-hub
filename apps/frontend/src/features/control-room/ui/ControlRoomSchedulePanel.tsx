@@ -17,6 +17,7 @@ import MatchListRow from "@/features/match/ui/MatchListRow";
 import { rowOfSummary } from "@/features/match/model/matchRow";
 import * as MatchesApi from "@/features/match/api/match.api";
 import { isScheduleBlocked, scheduleInterruptionMessage, scheduleStaleMessage, scheduleStatusLabel } from "@/features/schedule/model/scheduleStatus";
+import { divisionIdOf } from "@/features/schedule/model/scheduleContext";
 import { buildScheduleTimeline } from "@/features/schedule/model/scheduleTiming";
 import StatusIcon from "@/shared/components/ui/StatusIcon";
 import ContextMenu, { useContextMenu } from "@/shared/components/ui/ContextMenu";
@@ -334,8 +335,4 @@ function ConnectedSelectedMatch({ matchId, divisionId, tournamentId }: { matchId
             />
         </div>
     );
-}
-
-function divisionIdOf(divisions: TournamentDivisionOption[], phaseGroupId: number): number | null {
-    return divisions.find((division) => division.phases.some((phase) => phase.phaseGroups?.some((pool) => pool.id === phaseGroupId)))?.id ?? null;
 }

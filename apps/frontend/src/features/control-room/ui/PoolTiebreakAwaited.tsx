@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { ScheduleDto } from "@tournament-hub/contracts";
 
+import { divisionIdOf, phaseIdOf } from "@/features/schedule/model/scheduleContext";
 import type { TournamentDivisionOption } from "@/features/tournament/model/types";
 import PoolTiebreakButton from "@/features/match/ui/PoolTiebreakButton";
 
@@ -17,14 +18,14 @@ export default function PoolTiebreakAwaited({ schedule, tournamentId, divisions 
         return null;
     }
 
-    const division = divisions.find((candidate) => candidate.phases.some((phase) => phase.phaseGroups?.some((pool) => pool.id === phaseGroupId)));
-    const phase = division?.phases.find((candidate) => candidate.phaseGroups?.some((pool) => pool.id === phaseGroupId));
+    const divisionId = divisionIdOf(divisions, phaseGroupId);
+    const phaseId = phaseIdOf(divisions, phaseGroupId);
 
     return (
         <span className="mt-2 flex flex-wrap items-center gap-2">
-            <PoolTiebreakButton phaseGroupId={phaseGroupId} tournamentId={tournamentId} divisionId={division?.id} />
-            {division && phase && (
-                <Link className="text-xs underline" to={`/tournament/${tournamentId}/division/${division.id}/phase/${phase.id}/pool/${phaseGroupId}?pool=${phaseGroupId}&view=standings`}>
+            <PoolTiebreakButton phaseGroupId={phaseGroupId} tournamentId={tournamentId} divisionId={divisionId ?? undefined} />
+            {divisionId && phaseId && (
+                <Link className="text-xs underline" to={`/tournament/${tournamentId}/division/${divisionId}/phase/${phaseId}/pool/${phaseGroupId}?pool=${phaseGroupId}&view=standings`}>
                     Open pool
                 </Link>
             )}

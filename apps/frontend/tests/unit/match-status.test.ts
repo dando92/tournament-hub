@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getCommitBlocker, getMatchCommitState, getMatchProgress, getMatchProgressLabel, hasAllStandings } from "../../src/features/match/model/matchStatus.ts";
+import { getCommitBlocker, getMatchCommitState, getMatchProgress, getMatchProgressLabel, getScopeProgress, hasAllStandings } from "../../src/features/match/model/matchStatus.ts";
 import type { Match } from "../../src/features/match/model/types.ts";
 
 const TIE = { playerIds: [101, 102], fromPlacement: 1, toPlacement: 2 };
@@ -86,4 +86,13 @@ test("does not wait for the scores of a warm-up", () => {
 
   assert.equal(hasAllStandings(played), true);
   assert.equal(getCommitBlocker({ ...played, resultState: { status: "incomplete", entries: [], ambiguousTies: [] } }), "0 scores missing");
+});
+
+test("sums up a scope by what is stuck before what is moving", () => {
+  const done = { ...match("ready"), matchResult: { id: 1, playerPoints: [] } };
+
+  assert.deepEqual(getScopeProgress([done, match("ready")]), { status: "pending", completed: 1, total: 2 });
+  assert.equal(getScopeProgress([done]).status, "done");
+  assert.equal(getScopeProgress([done, { ...match("incomplete"), rounds: [] }]).status, "running");
+  assert.equal(getScopeProgress([{ ...match("incomplete"), rounds: [] }]).status, "idle");
 });
