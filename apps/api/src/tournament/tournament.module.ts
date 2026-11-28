@@ -33,6 +33,7 @@ import { BracketController } from './competition/bracket/bracket.controller';
 import { BracketCommands } from './competition/bracket/bracket.commands';
 import { MatchesController } from './competition/match/match.controller';
 import { AdvancementRunner } from './structure/advancement/advancement.runner';
+import { AdvancementBootstrap } from './structure/advancement/advancement.bootstrap';
 import { MatchCommands } from './competition/match/match.commands';
 import { MatchQueries } from './competition/match/match.queries';
 import { MatchStore } from './competition/match/match.store';
@@ -93,6 +94,7 @@ import { TournamentStatsController } from './stats/stats.controller';
         MatchQueries,
         MatchStore,
         AdvancementRunner,
+        AdvancementBootstrap,
         SongRoller,
         ScoringSystemProvider,
         BracketCommands,
