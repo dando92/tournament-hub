@@ -3,16 +3,21 @@ import { useSearchParams } from "react-router-dom";
 
 import { useTournamentPageContext } from "@/features/tournament/model/TournamentPageContext";
 import { groupSchedulesByDay, selectDay } from "@/features/schedule/model/scheduleDays";
+import { searchSchedule } from "@/features/schedule/model/scheduleDayView";
+import { useNow } from "@/features/schedule/model/useNow";
 import { useArchivedSchedules, useScheduleActivity, useSchedules } from "@/features/schedule/model/useSchedules";
-import ScheduleBoard from "@/features/schedule/ui/ScheduleBoard";
 import ScheduleMatchDetail from "@/features/schedule/ui/ScheduleMatchDetail";
-import { btnSecondary } from "@/styles/buttonStyles";
+import ScheduleOverview from "@/features/schedule/ui/ScheduleOverview";
+import ScheduleSearchResults from "@/features/schedule/ui/ScheduleSearchResults";
+import { btnSecondary, focusRing } from "@/styles/buttonStyles";
 
 export default function SchedulePage() {
     const { tournamentId, divisions } = useTournamentPageContext();
     const schedules = useSchedules(tournamentId);
     const [params, setParams] = useSearchParams();
     const [showArchived, setShowArchived] = useState(false);
+    const [search, setSearch] = useState("");
+    const now = useNow();
 
     const activity = useScheduleActivity(tournamentId);
     const archived = useArchivedSchedules(tournamentId, showArchived);
@@ -20,6 +25,7 @@ export default function SchedulePage() {
     const visible = showArchived ? [...schedules.schedules, ...(archived.data ?? [])] : schedules.schedules;
     const days = groupSchedulesByDay(visible);
     const selectedDay = selectDay(days, params.get("day"));
+    const isSearching = search.trim() !== "";
     const openedMatchId = Number(params.get("match")) || null;
     const openedSchedule = visible.find((schedule) => schedule.entries.some((entry) => entry.match.id === openedMatchId)) ?? null;
 
@@ -63,23 +69,42 @@ export default function SchedulePage() {
 
     return (
         <div className="flex min-w-0 flex-col gap-3">
-            {archivedCount > 0 && (
-                <div className="flex justify-end">
-                    <button type="button" className={btnSecondary} onClick={() => setShowArchived((value) => !value)}>
-                        {showArchived ? "Hide archived" : `Show archived (${archivedCount})`}
-                    </button>
+            {(selectedDay || archivedCount > 0) && (
+                <div className="flex flex-wrap items-center gap-2">
+                    {selectedDay && (
+                        <input
+                            type="search"
+                            aria-label="Find a player, match, division, phase or schedule"
+                            placeholder="Find a player, match or phase"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            className={`min-h-11 w-full rounded border border-ui-border-strong bg-ui-surface px-3 text-sm text-ui-text sm:max-w-sm ${focusRing}`}
+                        />
+                    )}
+                    {archivedCount > 0 && (
+                        <button type="button" className={`${btnSecondary} ml-auto`} onClick={() => setShowArchived((value) => !value)}>
+                            {showArchived ? "Hide archived" : `Show archived (${archivedCount})`}
+                        </button>
+                    )}
                 </div>
             )}
 
-            <ScheduleBoard
-                schedules={selectedDay?.schedules ?? visible}
-                divisions={divisions}
-                days={days}
-                selectedDay={selectedDay}
-                onSelectDay={openDay}
-                selectedMatchId={openedMatchId}
-                onOpenMatch={openMatch}
-            />
+            {!selectedDay && <p className="rounded-xl border border-dashed border-ui-border-strong py-16 text-center text-sm text-ui-text-mute">No schedule has been created yet.</p>}
+            {selectedDay && isSearching && (
+                <ScheduleSearchResults results={searchSchedule(days, divisions, search, now)} selectedMatchId={openedMatchId} onOpenMatch={openMatch} />
+            )}
+            {selectedDay && !isSearching && (
+                <ScheduleOverview
+                    days={days}
+                    selectedDay={selectedDay}
+                    dayRequested={params.has("day")}
+                    divisions={divisions}
+                    now={now}
+                    selectedMatchId={openedMatchId}
+                    onSelectDay={openDay}
+                    onOpenMatch={openMatch}
+                />
+            )}
 
             <ScheduleMatchDetail schedule={openedSchedule} matchId={openedMatchId} divisions={divisions} onClose={closeMatch} />
         </div>

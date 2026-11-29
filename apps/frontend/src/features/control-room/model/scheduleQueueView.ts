@@ -1,7 +1,7 @@
 import type { MatchSummaryDto, ScheduleDto } from '@tournament-hub/contracts';
 
 import { arrangeMatches, entryStarts, laterSource, queueEnd, type MatchTreeNode, type QueueEntry } from '@/features/control-room/model/scheduleQueue';
-import { previewLineup } from '@/features/schedule/model/scheduleBoard';
+import { previewLineup } from '@/features/schedule/model/matchLineup';
 import { formatClock, formatDayLabel } from '@/features/schedule/model/scheduleDateTime';
 import type { ScheduleTimelineEntry } from '@/features/schedule/model/scheduleTiming';
 import type { TournamentDivisionOption } from '@/features/tournament/model/types';

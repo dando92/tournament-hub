@@ -15,35 +15,16 @@ export function ScheduleSwitcherCard({
     summary,
     selected,
     onSelect,
-    collapsed = false,
     className = "",
 }: {
     summary: ScheduleSummary;
     selected: boolean;
     onSelect: () => void;
-    collapsed?: boolean;
     className?: string;
 }) {
     const badge = summary.timing?.label ?? summary.stateLabel.toUpperCase();
     const tone = summary.timing ? TIMING_TONE[summary.timing.tone] : "border-ui-border-strong bg-ui-raised";
     const badgeClass = `shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider text-ui-text-soft ${tone}`;
-
-    if (collapsed) {
-        return (
-            <button
-                type="button"
-                title={summary.schedule.name}
-                onClick={onSelect}
-                className={`flex min-w-0 items-center gap-2 rounded-xl border border-ui-border bg-ui-surface px-2.5 py-2 text-ui-text-mute transition-colors hover:bg-ui-raised hover:text-ui-text ${focusRing} ${
-                    summary.schedule.archivedAt ? "opacity-70" : ""
-                } ${className}`}
-            >
-                <ScheduleGlyph summary={summary} />
-                <span className="min-w-0 truncate text-xs font-semibold">{summary.schedule.name}</span>
-                {summary.timing && summary.timing.tone !== "on-time" && <span className={badgeClass}>{summary.timing.shortLabel}</span>}
-            </button>
-        );
-    }
 
     return (
         <button

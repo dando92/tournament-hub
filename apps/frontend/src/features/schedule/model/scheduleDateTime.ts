@@ -21,3 +21,15 @@ export function formatClock(value: string | number): string {
 export function formatDayLabel(value: string | number): string {
     return new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(new Date(value));
 }
+
+export function formatLongDay(value: Date): string {
+    return new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(value);
+}
+
+export function formatMonth(value: Date): string {
+    return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(value);
+}
+
+export function formatWeekday(value: Date): string {
+    return new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(value);
+}
