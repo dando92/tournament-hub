@@ -32,7 +32,7 @@ export function buildScheduleTimeline(schedule: ScheduleDto, now = new Date()): 
         const plannedCompletion = plannedStarts[currentIndex] + durationMs;
         const expectedCompletion = currentEntry.startedAt
             ? new Date(currentEntry.startedAt).getTime() + durationMs
-            : now.getTime() + durationMs;
+            : Math.max(now.getTime(), plannedStarts[currentIndex]) + durationMs;
         const projectedCompletion = schedule.status === "running"
             ? Math.max(expectedCompletion, now.getTime())
             : expectedCompletion;

@@ -74,3 +74,15 @@ test("does not move an unstarted current match time with the clock", () => {
     assert.equal(model.entries[1].displayedStartAt, "2026-08-25T10:30:00.000Z");
     assert.equal(model.entries[2].displayedStartAt, "2026-08-25T11:05:00.000Z");
 });
+
+test("keeps a schedule that has not reached its start time on time", () => {
+    const entries = schedule().entries.map((entry) => ({ ...entry, startedAt: null, completedAt: null }));
+    const model = buildScheduleTimeline(schedule({ status: "inactive", currentEntryId: 11, entries }), new Date("2026-08-23T23:16:00.000Z"));
+
+    assert.equal(model.timingStatus, "on-time");
+    assert.deepEqual(model.entries.map((entry) => entry.displayedStartAt), [
+        "2026-08-25T10:00:00.000Z",
+        "2026-08-25T10:30:00.000Z",
+        "2026-08-25T10:50:00.000Z",
+    ]);
+});
